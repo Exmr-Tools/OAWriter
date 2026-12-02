@@ -1,0 +1,44 @@
+{
+  "name": "oawriter",
+  "version": "0.1.0",
+  "description": "Browser-based editor for drafting USPTO patent office actions",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "lint": "oxlint",
+    "preview": "vite preview",
+    "test": "vitest",
+    "test:run": "vitest run",
+    "test:ui": "vitest --ui",
+    "test:e2e": "playwright test",
+    "make-template": "node scripts/make-template.mjs && node scripts/make-new-documents.mjs",
+    "make-new-documents": "node scripts/make-new-documents.mjs",
+    "build:fp": "node scripts/build-form-paragraphs.mjs",
+    "wc:sync": "bash scripts/sync-wordcraft.sh",
+    "dev:local": "vite --port 5174 --strictPort"
+  },
+  "dependencies": {
+    "fflate": "0.8.2",
+    "react": "^19.2.7",
+    "react-dom": "^19.2.7"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1",
+    "@tailwindcss/vite": "^4.3.2",
+    "@testing-library/jest-dom": "^6.9.1",
+    "@testing-library/react": "^16.3.2",
+    "@types/node": "^24.13.2",
+    "@types/react": "^19.2.17",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^6.0.3",
+    "@vitest/ui": "^4.1.10",
+    "jsdom": "^29.1.1",
+    "node-html-parser": "^9.0.0",
+    "oxlint": "^1.71.0",
+    "tailwindcss": "^4.3.2",
+    "typescript": "~6.0.2",
+    "vite": "^8.1.1",
+    "vitest": "^4.1.10"
+  }
+}

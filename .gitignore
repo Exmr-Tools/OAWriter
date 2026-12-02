@@ -1,0 +1,39 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+dist
+dist-ssr
+*.local
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Scratch/working files in project root
+*.docx
+
+# Claude Code project-local files
+.claude/
+test-results/
+playwright-report/
+# Committed on purpose: the scrubbed template, the new office actions built from it, and the synthetic e2e fixture
+!public/templates/oa-template.docx
+!public/templates/oa-new-aia.docx
+!public/templates/oa-new-fti.docx
+!e2e/fixtures/fixture.docx
+scripts/.cache/
+

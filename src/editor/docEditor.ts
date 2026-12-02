@@ -1,0 +1,363 @@
+// The one place OAWriter touches the .docx engine: WordCraft's web build, vendored in public/wordcraft/
+// and run in a same-origin iframe (public/wordcraft/oa-host.html). Everything else goes through DocEditor.
+// Every difference from vanilla WordCraft is recorded, with the reason, in docs/wordcraft-changes.md.
+//
+// Two channels into the iframe:
+// - WordCraft's host messages (?host=parent): it posts wordcraft:ready / :dirty / :save / :failed, and
+//   opens what we post as wordcraft:open. Saves come back as bytes instead of browser downloads.
+// - window.wordcraft in the iframe: execute(command, params) runs any WordCraft command.
+import type { HeaderProps } from './docProps'
+import { bodyRuns, type NumBlock } from './numbering'
+
+export interface DocEditor {
+  /** Open .docx bytes, replacing the current document. */
+  open(bytes: Uint8Array, fileName: string): Promise<void>
+  /** The document as .docx bytes (WordCraft's File > Save, handed to us instead of downloaded). */
+  save(): Promise<Uint8Array>
+  /** Set the header's custom document properties and update the fields that show them. */
+  setHeaderProps(props: HeaderProps): Promise<void>
+  /** Run a WordCraft command. */
+  execute<T = unknown>(command: string, params?: Record<string, unknown>): Promise<T>
+  /**
+   * Paste the paragraphs of a .docx (all but its last, empty one) at the caret: on the caret's line if
+   * it's empty, else after the caret's paragraph. Inserted into a list (an empty numbered line, or
+   * after a numbered paragraph, looking past headings and empty lines), its body paragraphs continue
+   * that list. Returns the first inserted paragraph's index.
+   */
+  insertDocx(bytes: Uint8Array, options: InsertDocxOptions): Promise<number>
+  /**
+   * Select the next (or previous) FILLIN field, wrapping around (not within `within`'s paragraphs); null
+   * when there are none. Typing then replaces it with plain (not bold) text (our WordCraft copy does both).
+   */
+  nextFillin(back?: boolean, within?: { from: number; to: number }): Promise<Fillin | null>
+  /** The body's bookmark names and paragraph texts. */
+  /** The FILLIN field the selection is on, if any. */
+  selectedFillin(): Promise<Fillin | null>
+  bodyInfo(): Promise<{ bookmarks: string[]; texts: string[] }>
+  readonly fileName: string
+  /** Unsaved changes since the last save(). */
+  readonly dirty: boolean
+  focus(): void
+  destroy(): void
+}
+
+export interface DocEditorOptions {
+  /** Name recorded on tracked changes and comments. */
+  author: string
+  /** Unsaved changes appeared (true) or were saved (false). */
+  onDirty?: (dirty: boolean) => void
+  /** A save the examiner made in WordCraft (Ctrl+S, File > Save): the document's bytes. */
+  onSaved?: (bytes: Uint8Array, fileName: string) => void
+  /** A file to hand to the browser as a download (Save As, Export as PDF, …). */
+  onDownload?: (bytes: Uint8Array, fileName: string) => void
+  onError?: (error: unknown) => void
+  /** F9 (next fill-in) or Shift+F9 (previous) pressed in the editor. */
+  onF9?: (back: boolean) => void
+}
+
+export interface InsertDocxOptions {
+  /** How many paragraphs the .docx has before its final empty one. */
+  paragraphs: number
+  /** Each paragraph's kind (fpDocx FragmentBody.kinds): the 'para' ones are numbered in a list. */
+  kinds?: string[]
+  /**
+   * Leave the caret on the line below the insert (when there's nothing to fill in), formatted as a
+   * body paragraph with these properties: an empty line there is used, else one is added. In a list
+   * it continues the list, as the insert's body paragraphs do.
+   */
+  caretBelow?: Record<string, unknown>
+}
+
+export interface Fillin {
+  prompt: string
+  /** The field's default result, e.g. "[ 1 ]". */
+  result: string
+  /** Paragraph index of the field. */
+  paragraph: number
+}
+
+interface Pos {
+  story: unknown
+  path: number[]
+  off: number
+}
+
+interface FieldInfo {
+  instr: string
+  pos: Pos
+}
+
+interface InspectBlock extends NumBlock {
+  index: number
+  len?: number
+}
+
+/** Prompt and default of a FILLIN field code: FILLIN "prompt" \d "default". */
+export function parseFillin(instr: string): { prompt: string; result: string } | null {
+  const m = /^\s*FILLIN\b\s*(?:"((?:[^"\\]|\\.)*)"|(\S+))?(.*)$/is.exec(instr)
+  if (!m) return null
+  const prompt = (m[1] ?? m[2] ?? '').replace(/\\(.)/g, '$1')
+  const d = /\\d\s*(?:"((?:[^"\\]|\\.)*)"|(\S+))/i.exec(m[3])
+  return { prompt, result: (d?.[1] ?? d?.[2] ?? '').replace(/\\(.)/g, '$1') }
+}
+
+const toBase64 = (bytes: Uint8Array) => {
+  let s = ''
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+  return btoa(s)
+}
+
+interface WordCraftApi {
+  execute(command: string, params?: Record<string, unknown>): Promise<unknown>
+  docInspect(): Promise<{ blocks: InspectBlock[] }>
+}
+
+interface HostWindow extends Window {
+  wordcraft?: WordCraftApi
+  /** Set by oa-host.js: resolves once Tinos/Arimo are installed. */
+  oaFontsReady?: Promise<void>
+}
+
+interface OpenDocuments {
+  documents: { id: number; active: boolean; dirty: boolean; path: string }[]
+}
+
+type HostMessage =
+  | { type: 'wordcraft:ready' }
+  | { type: 'wordcraft:dirty'; dirty: boolean }
+  | { type: 'wordcraft:save'; name: string; saveAs: boolean; bytes: ArrayBuffer }
+  | { type: 'wordcraft:failed'; error: string }
+  | { type: 'oa:f9'; back: boolean }
+
+/** The editor page inside the iframe, relative to the app's base URL. */
+export const EDITOR_URL = `${import.meta.env.BASE_URL}wordcraft/oa-host.html`
+const OPEN_TIMEOUT_MS = 30_000
+
+const isDocx = (name: string) => /\.docx$/i.test(name)
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+export function mountDocEditor(container: HTMLElement, opts: DocEditorOptions): DocEditor {
+  const iframe = document.createElement('iframe')
+  iframe.title = 'Office action editor'
+  iframe.src = `${EDITOR_URL}?host=parent&author=${encodeURIComponent(opts.author)}`
+  iframe.allow = 'clipboard-read; clipboard-write'
+  iframe.className = 'block h-full w-full border-0'
+  container.appendChild(iframe)
+
+  let fileName = 'office-action.docx'
+  let dirty = false
+  let destroyed = false
+  // Our own save() calls, answered in order by WordCraft's save messages.
+  const pendingSaves: { resolve: (b: Uint8Array) => void; reject: (e: unknown) => void }[] = []
+
+  let markReady!: () => void
+  let markFailed!: (e: Error) => void
+  const started = new Promise<void>((resolve, reject) => {
+    markReady = resolve
+    markFailed = reject
+  })
+  const ready = started.then(async () => {
+    const win = iframe.contentWindow as HostWindow
+    while (!win.wordcraft?.execute) await sleep(20)
+    await win.oaFontsReady
+    return win.wordcraft
+  })
+  ready.catch(() => {}) // reported through onError; callers see the rejection when they use the editor
+
+  const onMessage = (e: MessageEvent) => {
+    if (e.source !== iframe.contentWindow || e.origin !== location.origin) return
+    const msg = e.data as HostMessage
+    switch (msg?.type) {
+      case 'wordcraft:ready':
+        markReady()
+        break
+      case 'wordcraft:failed': {
+        const err = new Error(
+          `The editor could not start: ${msg.error}. OAWriter needs a browser with WebGPU or WebGL2 (current Safari, Edge or Chrome).`,
+        )
+        markFailed(err)
+        opts.onError?.(err)
+        break
+      }
+      case 'oa:f9':
+        opts.onF9?.(msg.back)
+        break
+      case 'wordcraft:dirty':
+        dirty = msg.dirty
+        opts.onDirty?.(msg.dirty)
+        break
+      case 'wordcraft:save': {
+        const bytes = new Uint8Array(msg.bytes)
+        // Save As and exports (PDF, …) are files for the examiner; plain saves of the .docx are ours.
+        if (msg.saveAs || !isDocx(msg.name)) opts.onDownload?.(bytes, msg.name)
+        else {
+          fileName = msg.name
+          const pending = pendingSaves.shift()
+          if (pending) pending.resolve(bytes)
+          else opts.onSaved?.(bytes, msg.name)
+        }
+        break
+      }
+    }
+  }
+  window.addEventListener('message', onMessage)
+
+  const execute = async <T,>(command: string, params: Record<string, unknown> = {}): Promise<T> => {
+    const api = await ready
+    return (await api.execute(command, params)) as T
+  }
+
+  const inspectBlocks = async () => (await (await ready).docInspect()).blocks
+
+  const selectedFillin = async (): Promise<Fillin | null> => {
+    const fields = await execute<FieldInfo[]>('fields.selected')
+    const f = fields?.[0]
+    const parsed = f && parseFillin(f.instr)
+    return parsed ? { ...parsed, paragraph: f.pos.path[0] } : null
+  }
+
+  let insertCount = 0
+
+  // ---- Numbering (rules in numbering.ts; see docs/wordcraft-changes.md) ----
+
+  // Fix-ups run one at a time, and never during an insert.
+  let chain: Promise<unknown> = Promise.resolve()
+  const serial = <T,>(fn: () => Promise<T>): Promise<T> => {
+    const run = chain.then(fn)
+    chain = run.catch(() => {})
+    return run
+  }
+
+  type Command = [string, Record<string, unknown>?]
+  const caretAt = (i: number, off = 0): Command => ['caret.set', { pos: { story: 'body', path: [i], off } }]
+
+  async function insertDocx(bytes: Uint8Array, { kinds, caretBelow }: InsertDocxOptions): Promise<number> {
+    const sel = await execute<{ focus: Pos }>('document.selection')
+    if (sel.focus.story !== 'body' || sel.focus.path.length !== 1) {
+      throw new Error('Put the cursor on a line of the document body (not a header, footer or table) to insert.')
+    }
+    const blocks = await inspectBlocks()
+    const i = sel.focus.path[0]
+    const here = blocks[i]
+    const emptyHere = here?.type !== 'table' && (here?.text ?? '') === ''
+
+    // One oa.group: one undo step, one frame. On an empty line: insert there. Otherwise in front of
+    // the next paragraph, or on a new last line.
+    const commands: Command[] = []
+    let at = i
+    if (!emptyHere) {
+      const next = blocks[i + 1]
+      at = i + 1
+      if (!next || next.type === 'table') commands.push(caretAt(i, here?.len ?? 0), ['text.newParagraph'])
+    }
+    // WordCraft (Patent examiner numbering on) works out the list the insert goes into: the body
+    // paragraphs continue it; quotes, centered lines, headings and sub-items don't. With nothing to fill
+    // in, the caret goes to the line below, ready to type (numbered in a list).
+    const continueList = bodyRuns(kinds ?? []).flatMap(([a, z]) => Array.from({ length: z - a }, (_, k) => a + k))
+    commands.push(caretAt(at), [
+      'oa.insertDocx',
+      { data: toBase64(bytes), name: `oawriter-insert-${++insertCount}.docx`, continueList, ...(caretBelow ? { caretBelow } : {}) },
+    ])
+    if (!caretBelow) commands.push(caretAt(at))
+    await execute('oa.group', { label: 'Insert Form Paragraph', commands: commands.map(([id, params]) => ({ id, params: params ?? {} })) })
+    return at
+  }
+
+  return {
+    execute,
+    selectedFillin,
+
+    async bodyInfo() {
+      const blocks = await inspectBlocks()
+      const bookmarks: string[] = []
+      for (const b of blocks) for (const o of b.objects ?? []) if (o.type === 'bookmarkStart' && o.name) bookmarks.push(o.name)
+      return { bookmarks, texts: blocks.map((b) => b.text ?? '') }
+    },
+
+    insertDocx: (bytes, options) => serial(() => insertDocx(bytes, options)),
+
+    async nextFillin(back = false, within) {
+      // One command in our WordCraft copy: skips other fields, wraps (not within an insert's paragraphs).
+      const r = await execute<{ prompt: string; default: string; paragraph: number }>(
+        back ? 'oa.previousFillin' : 'oa.nextFillin',
+        within ? { from: within.from, to: within.to } : {},
+      ).catch(() => null)
+      return r ? { prompt: r.prompt, result: r.default, paragraph: r.paragraph } : null
+    },
+
+    async open(bytes, name) {
+      await ready
+      const before = await execute<OpenDocuments>('view.switchWindows')
+      const known = new Set(before.documents.map((d) => d.id))
+      // WordCraft copies the bytes; send a copy so the caller's array isn't detached or shared.
+      iframe.contentWindow!.postMessage({ type: 'wordcraft:open', name, bytes: bytes.slice() }, location.origin)
+      // WordCraft doesn't announce the open: wait for the new document to become the active one.
+      const deadline = Date.now() + OPEN_TIMEOUT_MS
+      let now: OpenDocuments
+      for (;;) {
+        now = await execute<OpenDocuments>('view.switchWindows')
+        if (now.documents.some((d) => d.active && !known.has(d.id))) break
+        if (Date.now() > deadline) throw new Error(`Could not open ${name}`)
+        await sleep(50)
+      }
+      // Each open adds a document; OAWriter edits one, so close the others (their state is autosaved).
+      for (const d of now.documents) if (!d.active) await execute('file.closeDocument', { id: d.id, force: true })
+      fileName = name
+      dirty = false
+    },
+
+    async save() {
+      await ready
+      const bytes = new Promise<Uint8Array>((resolve, reject) => pendingSaves.push({ resolve, reject }))
+      try {
+        await execute('file.save')
+      } catch (e) {
+        pendingSaves.pop()?.reject(e)
+      }
+      return bytes
+    },
+
+    async setHeaderProps(props) {
+      const selection = await execute<{ anchor: unknown; focus: unknown }>('document.selection')
+      await execute('file.properties', { custom: { ...props } })
+      await execute('references.updateFields', { all: true })
+      // Updating fields can move the caret; put it back where the examiner left it.
+      await execute('select.range', { anchor: selection.anchor, focus: selection.focus }).catch(() => {})
+    },
+
+    get fileName() {
+      return fileName
+    },
+    get dirty() {
+      return dirty
+    },
+    focus() {
+      // The canvas takes the keyboard (focusing just the frame loses the first key press).
+      iframe.focus()
+      iframe.contentWindow?.focus()
+      iframe.contentDocument?.getElementById('wordcraft_canvas')?.focus()
+    },
+    destroy() {
+      if (destroyed) return
+      destroyed = true
+      window.removeEventListener('message', onMessage)
+      for (const p of pendingSaves.splice(0)) p.reject(new Error('Editor closed'))
+      iframe.remove()
+    },
+  }
+}
+
+/** Trigger a browser download of file bytes (no network involved). */
+export function downloadFile(bytes: Uint8Array, fileName: string) {
+  const type = /\.pdf$/i.test(fileName)
+    ? 'application/pdf'
+    : isDocx(fileName)
+      ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+      : 'application/octet-stream'
+  const blob = new Blob([bytes as BlobPart], { type })
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(blob)
+  a.download = fileName
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+}

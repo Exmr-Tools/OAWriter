@@ -1,0 +1,383 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { FormParagraphPanel, type FpInserter } from '@/components/form-paragraphs/FormParagraphPanel'
+import { DocxEditorHost } from '@/editor/DocxEditorHost'
+import { EditorContext } from '@/editor/EditorContext'
+import { downloadFile, type DocEditor } from '@/editor/docEditor'
+import { blockParaProps, fragmentBody, fragmentDocx } from '@/editor/fpDocx'
+import { bookmarkName } from '@/types/formParagraph'
+import { fileNameFor, formatAppNumber, getCustomProps } from '@/editor/docProps'
+import { PLACEHOLDER_PROPS } from '@/editor/docPropsXml'
+import { clearCurrentDoc, loadCurrentDoc } from '@/editor/persist'
+import { useAutoSave } from '@/hooks/useAutoSave'
+import { LEGACY_STORAGE_KEYS, StorageKey } from '@/constants/storage'
+
+const TEMPLATE_URL = `${import.meta.env.BASE_URL}templates/oa-template.docx`
+
+async function fetchTemplate(): Promise<Uint8Array> {
+  const res = await fetch(TEMPLATE_URL)
+  if (!res.ok) throw new Error(`Could not load the document template (${res.status})`)
+  return new Uint8Array(await res.arrayBuffer())
+}
+
+/** A new office action, by the title bar's AIA / Pre-AIA choice (built by `npm run make-template`). */
+const newDocumentUrl = (regime: 'aia' | 'fti') => `${import.meta.env.BASE_URL}templates/oa-new-${regime}.docx`
+
+/**
+ * A new office action: DETAILED ACTION, Notice of Pre-AIA or AIA Status and 7.03.aia or 7.03.fti
+ * (numbered 1), all in the file, and the caret on its last line (numbered 2), ready to type.
+ */
+async function openNewDocument(editor: DocEditor, regime: 'aia' | 'fti'): Promise<Uint8Array> {
+  const res = await fetch(newDocumentUrl(regime))
+  if (!res.ok) throw new Error(`Could not load the new office action (${res.status})`)
+  const bytes = new Uint8Array(await res.arrayBuffer())
+  await editor.open(bytes, 'office-action.docx')
+  const { texts } = await editor.bodyInfo()
+  await editor.execute('caret.set', { pos: { story: 'body', path: [texts.length - 1], off: 0 } })
+  return bytes
+}
+
+function readExaminerName(): string {
+  try {
+    return localStorage.getItem(StorageKey.ExaminerName) || 'Examiner'
+  } catch {
+    return 'Examiner'
+  }
+}
+
+/** Header props as shown in the title bar: the template's placeholders read as empty. */
+function headerPropsFrom(bytes: Uint8Array) {
+  const p = getCustomProps(bytes)
+  const clean = (k: keyof typeof PLACEHOLDER_PROPS) => (p[k] && p[k] !== PLACEHOLDER_PROPS[k] ? p[k] : '')
+  return { appNum: clean('FormattedApplicationNumber'), artUnit: clean('HeaderArtUnit') }
+}
+
+
+/** Cmd/Ctrl+Z (undo), Shift+Cmd/Ctrl+Z or Ctrl+Y (redo). */
+const isUndoKey = (e: KeyboardEvent) =>
+  (e.metaKey || e.ctrlKey) && !e.altKey && (e.key.toLowerCase() === 'z' || (e.ctrlKey && e.key.toLowerCase() === 'y'))
+
+export function OAEditor() {
+  const [editor, setEditor] = useState<DocEditor | null>(null)
+  const [panelOpen, setPanelOpen] = useState(true)
+  const [regime, setRegime] = useState<'aia' | 'fti'>('aia')
+  // A new document's 7.03 follows the title bar's choice when it's made.
+  const regimeRef = useRef(regime)
+  regimeRef.current = regime
+  const [appNum, setAppNum] = useState('')
+  const [artUnit, setArtUnit] = useState('')
+  const [status, setStatus] = useState<string | null>('Loading…')
+  // Values last written into (or read from) the document, to skip no-op updates on blur.
+  const applied = useRef({ appNum: '', artUnit: '' })
+  // Header updates run one at a time.
+  const headerQueue = useRef<Promise<void>>(Promise.resolve())
+  const titleBarRef = useRef<HTMLDivElement>(null)
+  const fileInputRef = useRef<HTMLInputElement>(null)
+
+  const showProps = useCallback((bytes: Uint8Array) => {
+    const p = headerPropsFrom(bytes)
+    applied.current = p
+    setAppNum(p.appNum)
+    setArtUnit(p.artUnit)
+  }, [])
+
+  // Every stored document: if its header values changed elsewhere (File > Open in the editor, Undo),
+  // show them, unless the examiner is typing in the title bar.
+  const syncProps = useCallback((bytes: Uint8Array) => {
+    if (titleBarRef.current?.contains(document.activeElement)) return
+    const p = headerPropsFrom(bytes)
+    if (p.appNum !== applied.current.appNum || p.artUnit !== applied.current.artUnit) showProps(bytes)
+  }, [showProps])
+
+  const { schedule, saveNow, store, lastSaved, error: saveError } = useAutoSave(editor, syncProps)
+
+  const openBytes = useCallback(async (ed: DocEditor, bytes: Uint8Array, name: string) => {
+    await ed.open(bytes, name)
+    showProps(bytes)
+  }, [showProps])
+
+  const openNew = useCallback(async (ed: DocEditor) => {
+    showProps(await openNewDocument(ed, regimeRef.current))
+    ed.focus()
+  }, [showProps])
+
+  // First mount: restore the autosaved document, else start from the template.
+  useEffect(() => {
+    if (!editor) return
+    let cancelled = false
+    ;(async () => {
+      try {
+        for (const k of LEGACY_STORAGE_KEYS) localStorage.removeItem(k)
+      } catch { /* storage blocked */ }
+      try {
+        const stored = await loadCurrentDoc()
+        if (cancelled) return
+        if (stored) await openBytes(editor, stored.bytes, stored.name)
+        else await openNew(editor)
+        if (!cancelled) setStatus(null)
+      } catch (e) {
+        if (!cancelled) setStatus(e instanceof Error ? e.message : String(e))
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [editor, openBytes, openNew])
+
+  const report = useCallback((e: unknown) => setStatus(e instanceof Error ? e.message : String(e)), [])
+
+  // ── Fill-ins: F9 / Shift+F9 select the next / previous FILLIN field. ──
+  const handleF9 = useCallback(async (back: boolean) => {
+    if (!editor) return
+    try {
+      await editor.nextFillin(back)
+      editor.focus()
+    } catch (e) {
+      report(e)
+    }
+  }, [editor, report])
+
+  // F9 pressed in OAWriter's own UI (the editor iframe reports its F9 through onF9).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'F9' || e.ctrlKey || e.metaKey || e.altKey) return
+      e.preventDefault()
+      if (!e.repeat) void handleF9(e.shiftKey)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [handleF9])
+
+  // Cmd/Ctrl+Z outside a text field: Safari's Edit › Undo would reopen a closed tab ("Undo Close Tab").
+  // Text fields (search, Application No., …) keep their own undo. The editor iframe does the same (oa-host.js).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!isUndoKey(e)) return
+      const t = e.target as HTMLElement | null
+      if (t?.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]')) return
+      e.preventDefault()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  // ── Form paragraph insertion ──
+  const templateRef = useRef<Promise<Uint8Array> | null>(null)
+  const inserter = useMemo<FpInserter | undefined>(() => {
+    if (!editor) return undefined
+    const getTemplate = () => (templateRef.current ??= fetchTemplate().catch((e) => {
+      templateRef.current = null
+      throw e
+    }))
+    return {
+      async snapshot() {
+        const { bookmarks, texts } = await editor.bodyInfo()
+        const fps = bookmarks.filter((b) => b.startsWith('FP_'))
+        const headings = new Set(texts.map((t) => t.trim()))
+        return {
+          // "7.03" matches 7.03, 7.03.aia and 7.03.fti (and their _2… copies), but not 7.03.01.
+          hasFp: (id) => {
+            const base = bookmarkName(id.replace(/\.$/, ''))
+            const re = new RegExp(`^${base}(_AIA|_FTI)?(_\\d+)?$`)
+            return fps.some((n) => re.test(n))
+          },
+          hasHeading: (label) => headings.has(label.trim()),
+        }
+      },
+      async insert(items) {
+        try {
+          const { bookmarks } = await editor.bodyInfo()
+          const body = fragmentBody(items, bookmarks)
+          if (body.paragraphs.length === 0) return
+          const at = await editor.insertDocx(fragmentDocx(await getTemplate(), body), {
+            paragraphs: body.paragraphs.length,
+            kinds: body.kinds,
+            // Nothing to fill in: ready to type on the line below.
+            caretBelow: body.hasFields ? undefined : blockParaProps('para'),
+          })
+          // Ready to type: select the first fill-in of what was inserted.
+          if (body.hasFields) await editor.nextFillin(false, { from: at, to: at + body.paragraphs.length })
+          editor.focus()
+        } catch (e) {
+          report(e)
+        }
+      },
+    }
+  }, [editor, report])
+
+  /** Write the title bar's app number / art unit into the document's header properties. */
+  const applyHeaderProps = () => {
+    if (!editor) return
+    const num = formatAppNumber(appNum)
+    const unit = artUnit.trim()
+    if (num !== appNum) setAppNum(num)
+    if (num === applied.current.appNum && unit === applied.current.artUnit) return
+    applied.current = { appNum: num, artUnit: unit }
+    headerQueue.current = headerQueue.current
+      .then(() =>
+        editor.setHeaderProps({
+          FormattedApplicationNumber: num || PLACEHOLDER_PROPS.FormattedApplicationNumber,
+          HeaderArtUnit: unit || PLACEHOLDER_PROPS.HeaderArtUnit,
+        }),
+      )
+      .then(() => saveNow())
+      .catch(report)
+  }
+
+  const handleNew = async () => {
+    if (!editor) return
+    if (!confirm('Start a new document from the template? The current document will be replaced. Download it first if you need it.')) return
+    try {
+      await clearCurrentDoc()
+      await openNew(editor)
+      await saveNow()
+    } catch (e) {
+      report(e)
+    }
+  }
+
+  const handleOpenFile = async (file: File | undefined) => {
+    if (!editor || !file) return
+    try {
+      await openBytes(editor, new Uint8Array(await file.arrayBuffer()), file.name)
+      await saveNow()
+    } catch (e) {
+      report(e)
+    }
+  }
+
+  const handleDownload = async () => {
+    if (!editor) return
+    try {
+      const bytes = await editor.save()
+      await store(bytes, editor.fileName)
+      downloadFile(bytes, appNum ? fileNameFor(appNum) : editor.fileName)
+    } catch (e) {
+      report(e)
+    }
+  }
+
+  const commitOnEnter = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter') e.currentTarget.blur()
+  }
+
+  return (
+    <EditorContext.Provider value={editor}>
+      <div className="flex h-screen flex-col overflow-hidden">
+        {/* Title bar */}
+        <div ref={titleBarRef} className="oa-ui flex shrink-0 items-center gap-3 border-b border-gray-200 bg-white px-4 py-1.5">
+          <div className="flex items-center gap-1">
+            {(['aia', 'fti'] as const).map((r) => (
+              <button
+                key={r}
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => setRegime(r)}
+                className={`rounded px-2 py-0.5 text-xs font-medium transition-colors ${
+                  regime === r ? 'bg-blue-600 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                }`}
+              >
+                {r === 'aia' ? 'AIA' : 'Pre-AIA (FTI)'}
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => void handleNew()}
+            disabled={!editor}
+            className="rounded border border-gray-300 px-2 py-0.5 text-xs text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+          >
+            New from template
+          </button>
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={!editor}
+            className="rounded border border-gray-300 px-2 py-0.5 text-xs text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+          >
+            Open .docx…
+          </button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            className="hidden"
+            data-testid="open-docx"
+            onChange={(e) => {
+              void handleOpenFile(e.target.files?.[0])
+              e.target.value = ''
+            }}
+          />
+          <button
+            type="button"
+            onClick={() => void handleDownload()}
+            disabled={!editor}
+            className="rounded border border-gray-300 px-2 py-0.5 text-xs text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+          >
+            Download .docx
+          </button>
+
+          {/* Applied when focus leaves the pair, so moving between the two boxes doesn't reopen the document. */}
+          <div
+            className="mx-auto flex items-center gap-2 text-xs text-gray-600"
+            onBlur={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) applyHeaderProps()
+            }}
+          >
+            <label className="flex items-center gap-1">
+              Application
+              <input
+                type="text"
+                value={appNum}
+                onChange={(e) => setAppNum(e.target.value)}
+                onKeyDown={commitOnEnter}
+                placeholder="XX/XXX,XXX"
+                aria-label="Application number"
+                className="w-28 rounded border border-gray-300 px-1.5 py-0.5 font-mono text-xs focus:border-blue-500 focus:outline-none"
+              />
+            </label>
+            <label className="flex items-center gap-1">
+              Art Unit
+              <input
+                type="text"
+                value={artUnit}
+                onChange={(e) => setArtUnit(e.target.value)}
+                onKeyDown={commitOnEnter}
+                placeholder="XXXX"
+                aria-label="Art unit"
+                className="w-16 rounded border border-gray-300 px-1.5 py-0.5 font-mono text-xs focus:border-blue-500 focus:outline-none"
+              />
+            </label>
+          </div>
+
+          <span className="text-xs text-gray-400" role="status" data-testid="doc-status">
+            {status ?? (saveError ? `Autosave failed: ${saveError}` : lastSaved ? `Saved in browser ${lastSaved.toLocaleTimeString()}` : '')}
+          </span>
+          <button
+            type="button"
+            onClick={() => setPanelOpen((v) => !v)}
+            className="rounded px-2 py-0.5 text-xs text-gray-600 hover:bg-gray-100"
+            aria-pressed={panelOpen}
+          >
+            Form paragraphs
+          </button>
+        </div>
+
+        {/* Main area: engine (ribbon + pages) + form paragraph panel */}
+        <div className="flex min-h-0 flex-1 overflow-hidden">
+          <DocxEditorHost
+            className="min-w-0 flex-1"
+            author={readExaminerName()}
+            onReady={setEditor}
+            onDirty={(dirty) => dirty && schedule()}
+            onSaved={(bytes, name) => void store(bytes, name)}
+            onDownload={(bytes, name) => downloadFile(bytes, /\.docx$/i.test(name) && appNum ? fileNameFor(appNum) : name)}
+            onError={report}
+            onF9={(back) => void handleF9(back)}
+          />
+          {panelOpen && <FormParagraphPanel regime={regime} inserter={inserter} />}
+        </div>
+      </div>
+    </EditorContext.Provider>
+  )
+}

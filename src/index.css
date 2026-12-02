@@ -1,0 +1,150 @@
+/* Tailwind without its global preflight reset; OAWriter's own UI opts into a scoped reset with the
+   .oa-ui class below. (The document editor runs in its own iframe and isn't affected either way.) */
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+
+@layer base {
+  body {
+    margin: 0;
+    background: #f3f4f6;
+  }
+
+  #root {
+    width: 100%;
+    min-height: 100vh;
+    text-align: left;
+  }
+
+  /* The parts of preflight OAWriter's own UI relies on, scoped to it. */
+  .oa-ui {
+    font-family: var(--font-sans);
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+  .oa-ui,
+  .oa-ui *,
+  .oa-ui ::before,
+  .oa-ui ::after {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    border: 0 solid;
+  }
+  .oa-ui button,
+  .oa-ui input {
+    font: inherit;
+    color: inherit;
+    background-color: transparent;
+    border-radius: 0;
+  }
+  .oa-ui button {
+    cursor: pointer;
+  }
+  .oa-ui button:disabled {
+    cursor: default;
+  }
+  .oa-ui h2 {
+    font-size: inherit;
+    font-weight: inherit;
+  }
+}
+
+/* ─── 98.css-style tree view (FP panel) ────────────────────────────────────── */
+
+ul.tree-view {
+  display: block;
+  margin: 0 0 0 8px;
+  padding: 4px 2px 4px 16px;
+  border-left: 1px dotted grey;
+  font-family: "MS Sans Serif", Arial, sans-serif;
+  font-size: 11px;
+  font-weight: 400;
+  color: #222;
+}
+ul.tree-view li {
+  list-style-type: none;
+  position: relative;
+  cursor: default;
+}
+ul.tree-view li,
+ul.tree-view ul {
+  margin-top: 3px;
+}
+ul.tree-view ul {
+  border-left: 1px dotted grey;
+  margin-left: 16px;
+  padding-left: 16px;
+}
+ul.tree-view li::before {
+  border-bottom: 1px dotted grey;
+  content: "";
+  display: block;
+  left: -16px;
+  position: absolute;
+  top: 6px;
+  width: 12px;
+}
+ul.tree-view li:last-child::after {
+  background: white;
+  bottom: 0;
+  content: "";
+  display: block;
+  left: -17px;
+  position: absolute;
+  top: 7px;
+  width: 2px;
+}
+ul.tree-view details {
+  margin-top: 0;
+}
+ul.tree-view details > summary::-webkit-details-marker,
+ul.tree-view details > summary::marker {
+  display: none;
+}
+ul.tree-view summary {
+  cursor: pointer;
+  display: flex;
+  align-items: flex-start;
+}
+/* Toggle box — CSS ::before on native <details> so the browser updates [open]
+   natively; CSS responds immediately without any React DOM involvement */
+ul.tree-view details > summary::before {
+  content: "+";
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 12px;
+  height: 12px;
+  border: 1px solid #888;
+  background: white;
+  color: #222;
+  font-size: 10px;
+  margin-right: 5px;
+  user-select: none;
+  box-sizing: border-box;
+  font-family: Arial, sans-serif;
+}
+ul.tree-view details[open] > summary::before {
+  content: "−";
+}
+/* All levels: center toggle on vertical line (-22px → spans -6px→+6px from ul border).
+   ul.tree-view has margin-left: 8px so the 6px leftward overhang doesn't clip.
+   margin-left: -6px + padding-left: 6px on summary extends fp-selected background leftward
+   so label text (net at -5px from summary left) stays inside the blue highlight. */
+ul.tree-view li > details > summary {
+  margin-left: -6px;
+  padding-left: 6px;
+}
+ul.tree-view li > details > summary::before {
+  margin-left: -22px;
+  position: relative;
+}
+ul.tree-view .fp-selected {
+  background-color: #000080;
+  color: white;
+}
+ul.tree-view .fp-selected * {
+  color: white;
+}
