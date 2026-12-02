@@ -1,8 +1,7 @@
 # Inserting a form paragraph from a sidebar gadget
 
 For a developer wiring a form paragraph gadget (a list of form paragraphs and an **Insert** button) to
-the examiner version of WordCraft: our WordCraft copy, `../wordcraft`, branch `oawriter`, run by
-OAWriter_local. It covers what WordCraft expects, and how bookmarks, fill-ins (selected by F9) and F10 prompts have to
+the examiner version of WordCraft: our WordCraft copy, `../wordcraft`, branch `oawriter`. It covers what WordCraft expects, and how bookmarks, fill-ins (selected by F9) and F10 prompts have to
 be written so that the rest of the editor works with them.
 
 OAWriter's own panel already does all of this. When in doubt, the reference implementation is:
