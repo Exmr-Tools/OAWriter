@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { FormParagraphPanel, type FpInserter } from '@/components/form-paragraphs/FormParagraphPanel'
+import { OutlinePanel } from '@/components/outline/OutlinePanel'
+import { ClaimsPanel } from '@/components/claims/ClaimsPanel'
+import { SidePanel, type SideTab } from '@/components/layout/SidePanel'
 import { DocxEditorHost } from '@/editor/DocxEditorHost'
 import { EditorContext } from '@/editor/EditorContext'
 import { downloadFile, type DocEditor } from '@/editor/docEditor'
@@ -52,13 +55,38 @@ function headerPropsFrom(bytes: Uint8Array) {
 }
 
 
+/** The side panel as the examiner left it: Form paragraphs (the default), Outline, Claims, or closed. */
+function readSideTab(): SideTab | null {
+  try {
+    const v = localStorage.getItem(StorageKey.SidePanel)
+    return v === 'outline' || v === 'claims' ? v : v === 'none' ? null : 'fp'
+  } catch {
+    return 'fp'
+  }
+}
+
 /** Cmd/Ctrl+Z (undo), Shift+Cmd/Ctrl+Z or Ctrl+Y (redo). */
 const isUndoKey = (e: KeyboardEvent) =>
   (e.metaKey || e.ctrlKey) && !e.altKey && (e.key.toLowerCase() === 'z' || (e.ctrlKey && e.key.toLowerCase() === 'y'))
 
 export function OAEditor() {
   const [editor, setEditor] = useState<DocEditor | null>(null)
-  const [panelOpen, setPanelOpen] = useState(true)
+  const [sideTab, setSideTabState] = useState<SideTab | null>(readSideTab)
+  const setSideTab = useCallback((tab: SideTab | null) => {
+    setSideTabState(tab)
+    try {
+      localStorage.setItem(StorageKey.SidePanel, tab ?? 'none')
+    } catch { /* storage blocked */ }
+  }, [])
+  // Goes up when the document or the caret may have changed: the Outline or Claims tab reads the
+  // document again. Only while one of them shows (each reads on opening): otherwise every key would
+  // re-render the title bar and the form paragraph panel for nothing.
+  const [docVersion, setDocVersion] = useState(0)
+  const readsDocument = useRef(false)
+  readsDocument.current = sideTab === 'outline' || sideTab === 'claims'
+  const bump = useCallback(() => {
+    if (readsDocument.current) setDocVersion((v) => v + 1)
+  }, [])
   const [regime, setRegime] = useState<'aia' | 'fti'>('aia')
   // A new document's 7.03 follows the title bar's choice when it's made.
   const regimeRef = useRef(regime)
@@ -93,12 +121,14 @@ export function OAEditor() {
   const openBytes = useCallback(async (ed: DocEditor, bytes: Uint8Array, name: string) => {
     await ed.open(bytes, name)
     showProps(bytes)
-  }, [showProps])
+    bump()
+  }, [showProps, bump])
 
   const openNew = useCallback(async (ed: DocEditor) => {
     showProps(await openNewDocument(ed, regimeRef.current))
+    bump()
     ed.focus()
-  }, [showProps])
+  }, [showProps, bump])
 
   // First mount: restore the autosaved document, else start from the template.
   useEffect(() => {
@@ -131,10 +161,11 @@ export function OAEditor() {
     try {
       await editor.nextFillin(back)
       editor.focus()
+      bump()
     } catch (e) {
       report(e)
     }
-  }, [editor, report])
+  }, [editor, report, bump])
 
   // F9 pressed in OAWriter's own UI (the editor iframe reports its F9 through onF9).
   useEffect(() => {
@@ -199,10 +230,12 @@ export function OAEditor() {
           editor.focus()
         } catch (e) {
           report(e)
+        } finally {
+          bump()
         }
       },
     }
-  }, [editor, report])
+  }, [editor, report, bump])
 
   /** Write the title bar's app number / art unit into the document's header properties. */
   const applyHeaderProps = () => {
@@ -353,29 +386,43 @@ export function OAEditor() {
           <span className="text-xs text-gray-400" role="status" data-testid="doc-status">
             {status ?? (saveError ? `Autosave failed: ${saveError}` : lastSaved ? `Saved in browser ${lastSaved.toLocaleTimeString()}` : '')}
           </span>
-          <button
-            type="button"
-            onClick={() => setPanelOpen((v) => !v)}
-            className="rounded px-2 py-0.5 text-xs text-gray-600 hover:bg-gray-100"
-            aria-pressed={panelOpen}
-          >
-            Form paragraphs
-          </button>
+          {/* The side panel's tabs: click the one showing to close the panel. */}
+          {(['fp', 'outline', 'claims'] as const).map((t) => (
+            <button
+              key={t}
+              type="button"
+              onClick={() => setSideTab(sideTab === t ? null : t)}
+              className={`rounded px-2 py-0.5 text-xs hover:bg-gray-100 ${sideTab === t ? 'bg-gray-100 text-gray-900' : 'text-gray-600'}`}
+              aria-pressed={sideTab === t}
+            >
+              {{ fp: 'Form paragraphs', outline: 'Outline', claims: 'Claims' }[t]}
+            </button>
+          ))}
         </div>
 
-        {/* Main area: engine (ribbon + pages) + form paragraph panel */}
+        {/* Main area: engine (ribbon + pages) + side panel (form paragraphs or outline) */}
         <div className="flex min-h-0 flex-1 overflow-hidden">
           <DocxEditorHost
             className="min-w-0 flex-1"
             author={readExaminerName()}
             onReady={setEditor}
-            onDirty={(dirty) => dirty && schedule()}
+            onDirty={(dirty) => {
+              if (dirty) schedule()
+              bump()
+            }}
             onSaved={(bytes, name) => void store(bytes, name)}
             onDownload={(bytes, name) => downloadFile(bytes, /\.docx$/i.test(name) && appNum ? fileNameFor(appNum) : name)}
             onError={report}
             onF9={(back) => void handleF9(back)}
+            onActivity={bump}
           />
-          {panelOpen && <FormParagraphPanel regime={regime} inserter={inserter} />}
+          <SidePanel
+            tab={sideTab}
+            onTab={setSideTab}
+            formParagraphs={<FormParagraphPanel regime={regime} inserter={inserter} />}
+            outline={<OutlinePanel editor={editor} version={docVersion} />}
+            claims={<ClaimsPanel editor={editor} version={docVersion} />}
+          />
         </div>
       </div>
     </EditorContext.Provider>

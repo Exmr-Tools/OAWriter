@@ -8,6 +8,7 @@
 // - window.wordcraft in the iframe: execute(command, params) runs any WordCraft command.
 import type { HeaderProps } from './docProps'
 import { bodyRuns, type NumBlock } from './numbering'
+import { outlineParagraphs, type OutlineParagraph } from './outline'
 
 export interface DocEditor {
   /** Open .docx bytes, replacing the current document. */
@@ -30,10 +31,12 @@ export interface DocEditor {
    * when there are none. Typing then replaces it with plain (not bold) text (our WordCraft copy does both).
    */
   nextFillin(back?: boolean, within?: { from: number; to: number }): Promise<Fillin | null>
-  /** The body's bookmark names and paragraph texts. */
   /** The FILLIN field the selection is on, if any. */
   selectedFillin(): Promise<Fillin | null>
+  /** The body's bookmark names and paragraph texts. */
   bodyInfo(): Promise<{ bookmarks: string[]; texts: string[] }>
+  /** What the Outline panel needs: paragraph texts, headings and numbered paragraphs, and the caret's block. */
+  outlineInfo(): Promise<OutlineInfo>
   readonly fileName: string
   /** Unsaved changes since the last save(). */
   readonly dirty: boolean
@@ -53,6 +56,16 @@ export interface DocEditorOptions {
   onError?: (error: unknown) => void
   /** F9 (next fill-in) or Shift+F9 (previous) pressed in the editor. */
   onF9?: (back: boolean) => void
+  /** A key, click, paste or drop in the editor: the document or the caret may have changed. */
+  onActivity?: () => void
+}
+
+export interface OutlineInfo {
+  texts: string[]
+  /** The headings and numbered paragraphs (outlineParagraphs). */
+  paragraphs: OutlineParagraph[]
+  /** The caret's body block index, or null when it isn't in the body. */
+  caret: number | null
 }
 
 export interface InsertDocxOptions {
@@ -109,7 +122,7 @@ const toBase64 = (bytes: Uint8Array) => {
 
 interface WordCraftApi {
   execute(command: string, params?: Record<string, unknown>): Promise<unknown>
-  docInspect(): Promise<{ blocks: InspectBlock[] }>
+  docInspect(): Promise<{ blocks: InspectBlock[]; selection?: { focus?: Pos } }>
 }
 
 interface HostWindow extends Window {
@@ -128,6 +141,7 @@ type HostMessage =
   | { type: 'wordcraft:save'; name: string; saveAs: boolean; bytes: ArrayBuffer }
   | { type: 'wordcraft:failed'; error: string }
   | { type: 'oa:f9'; back: boolean }
+  | { type: 'oa:activity' }
 
 /** The editor page inside the iframe, relative to the app's base URL. */
 export const EDITOR_URL = `${import.meta.env.BASE_URL}wordcraft/oa-host.html`
@@ -165,8 +179,12 @@ export function mountDocEditor(container: HTMLElement, opts: DocEditorOptions): 
   ready.catch(() => {}) // reported through onError; callers see the rejection when they use the editor
 
   const onMessage = (e: MessageEvent) => {
-    if (e.source !== iframe.contentWindow || e.origin !== location.origin) return
+    if (e.origin !== location.origin) return
     const msg = e.data as HostMessage
+    // In WebKit, oa-host.js's messages now and then arrive with this page as their source (the whole
+    // time the page is open). oa:activity only asks for a re-read, so it is taken from either.
+    const fromEditor = e.source === iframe.contentWindow || (msg?.type === 'oa:activity' && e.source === window)
+    if (!fromEditor) return
     switch (msg?.type) {
       case 'wordcraft:ready':
         markReady()
@@ -181,6 +199,9 @@ export function mountDocEditor(container: HTMLElement, opts: DocEditorOptions): 
       }
       case 'oa:f9':
         opts.onF9?.(msg.back)
+        break
+      case 'oa:activity':
+        opts.onActivity?.()
         break
       case 'wordcraft:dirty':
         dirty = msg.dirty
@@ -272,6 +293,14 @@ export function mountDocEditor(container: HTMLElement, opts: DocEditorOptions): 
       const bookmarks: string[] = []
       for (const b of blocks) for (const o of b.objects ?? []) if (o.type === 'bookmarkStart' && o.name) bookmarks.push(o.name)
       return { bookmarks, texts: blocks.map((b) => b.text ?? '') }
+    },
+
+    async outlineInfo() {
+      const doc = await (await ready).docInspect()
+      const focus = doc.selection?.focus
+      // In a table: the table's block.
+      const caret = focus?.story === 'body' && focus.path.length > 0 ? focus.path[0] : null
+      return { texts: doc.blocks.map((b) => b.text ?? ''), paragraphs: outlineParagraphs(doc.blocks), caret }
     },
 
     insertDocx: (bytes, options) => serial(() => insertDocx(bytes, options)),

@@ -4,6 +4,39 @@ What changed in each merge to `main`, for developers. The design and the reasons
 `docs/docx-migration.md` (by phase). Every change to how WordCraft behaves is recorded in
 `docs/wordcraft-changes.md`.
 
+## Unreleased (branch `outline-claims`): the Outline and Claims tabs
+
+Design, rules and how they were checked: `docs/outline-claims.md`.
+
+- **The right-hand panel has three tabs: Form paragraphs, Outline and Claims** (`SidePanel`), one
+  showing at a time. The title bar's buttons switch to a tab, or close the panel when it's the one
+  showing; so does the panel's ×. The choice is kept (`localStorage['oa-side-panel']`), and the form
+  paragraphs keep their search and selection while another tab shows. The resize handle moved from
+  `FormParagraphPanel` to `SidePanel`.
+- **Outline** (`src/components/outline/OutlinePanel.tsx`, rules in `src/editor/outline.ts`): the
+  document's section headings, the caret's section highlighted, a click goes to the heading. Headings
+  are the ones Patent examiner numbering looks past (`HEADING_` bookmarks, Heading 1–9 styles,
+  centered lines; `outlineParagraphs`, read from `docInspect`), plus a known section heading typed on
+  a plain line; never a numbered line or a figure caption.
+- **Under each heading, its rejections**, read from the document's text alone: *Claims 1–4 · § 103
+  over Smith*, with the claims the discussion treats ("Regarding claim 4", pasted claims, "Claims 2-5
+  are also rejected"), not only the statement's list. Objections and allowable subject matter get rows
+  too (*Claims 3–4 · allowable if rewritten*). Rows and notices go to their paragraph when clicked.
+- **Claims tab** (`src/components/claims/ClaimsPanel.tsx`, rules in `src/editor/claimList.ts`): every
+  claim in order with what the action does with it (*Rejected under § 102 over Smith*, *Objected to*,
+  *Allowable if rewritten*, *Canceled*, *Withdrawn*, or *No disposition yet*), headed by the status
+  sentence (*Claims 1–20 pending · 11–15 withdrawn · 2–3 canceled*).
+- **Notices, one look per kind** (`src/editor/notices.ts`, `Notice` in `Notes.tsx`): mistakes red with
+  a circled "!" (discussion with no rejection statement; claims discussed but not listed in the
+  statement), contradictions amber with a triangle (allowed or canceled but also rejected), to-dos gray
+  with a clock (claims not filled in or written up yet, no disposition yet). Screen readers hear the
+  kind first. Nothing is flagged from the paragraph being typed.
+- The claim rules are in `src/editor/claims/`, one file per thing they read, with the sentences each
+  pattern must and must not match as tests (`claimPatterns.test.ts`).
+- The tabs follow the document through `oa:activity`, a message `oa-host.js` posts after keys, clicks,
+  pastes and drops in the editor (`docs/wordcraft-changes.md` §2.11), also taken when WebKit gives it this
+  page as its source.
+
 ## Unreleased (branch `wordcraft-fork`: OAWriter on our WordCraft copy)
 
 This branch runs a build of our own WordCraft copy (`../wordcraft`, branch `oawriter`; its changes are

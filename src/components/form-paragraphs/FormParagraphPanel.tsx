@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useCallback } from 'react'
+import { useState, useRef, useEffect } from 'react'
 import { isField, type FormParagraph } from '@/types/formParagraph'
 import type { InsertItem } from '@/editor/fpDocx'
 import { useFormParagraphs } from './useFormParagraphs'
@@ -45,25 +45,6 @@ export function FormParagraphPanel({ regime, inserter }: FormParagraphPanelProps
   const [pendingInsert, setPendingInsert] = useState<PendingInsert | null>(null)
   const [selectedHeading, setSelectedHeading] = useState<{ id: string; label: string } | null>(null)
   const [selectedParagraphHeading, setSelectedParagraphHeading] = useState<string | undefined>()
-
-  const MIN_WIDTH = 200
-  const MAX_WIDTH = 600
-  const [panelWidth, setPanelWidth] = useState(320)
-  const dragStartX = useRef<number>(0)
-  const dragStartWidth = useRef<number>(320)
-
-  const onResizePointerDown = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
-    e.preventDefault()
-    e.currentTarget.setPointerCapture(e.pointerId)
-    dragStartX.current = e.clientX
-    dragStartWidth.current = panelWidth
-  }, [panelWidth])
-
-  const onResizePointerMove = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.buttons === 0) return
-    const delta = dragStartX.current - e.clientX
-    setPanelWidth(Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, dragStartWidth.current + delta)))
-  }, [])
 
   const [busy, setBusy] = useState(false)
   // Completed inserts (exposed as data-inserts, so tests can wait for one to finish).
@@ -139,26 +120,14 @@ export function FormParagraphPanel({ regime, inserter }: FormParagraphPanelProps
 
   return (
     <>
+      {/* In the side panel (SidePanel), which has the title and the resize handle. */}
       <div
-        className="oa-ui relative flex h-full shrink-0 flex-col border-l border-gray-200 bg-white"
-        style={{ fontFamily: 'Arial, Helvetica, sans-serif', width: panelWidth }}
+        className="flex h-full min-h-0 flex-col"
         data-testid="fp-panel"
         data-inserts={inserts}
         // Keep the document's selection when clicking in the panel.
         onMouseDown={(e) => e.preventDefault()}
       >
-        {/* Resize handle — drag left edge to resize panel */}
-        <div
-          className="absolute inset-y-0 left-0 z-10 w-1 cursor-col-resize hover:bg-blue-400/40 active:bg-blue-500/50"
-          onPointerDown={onResizePointerDown}
-          onPointerMove={onResizePointerMove}
-        />
-
-        {/* Header */}
-        <div className="border-b border-gray-200 px-3 py-2">
-          <h2 className="text-sm font-normal text-gray-800">Form Paragraphs</h2>
-        </div>
-
         {/* Tabs */}
         <div className="flex border-b border-gray-200">
           {(['chapters', 'categories', 'alphabetical', 'subject'] as const).map((t) => (
