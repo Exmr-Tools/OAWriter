@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { blockIndex, blocks, ci, focusAt, openApp, wc } from './helpers'
+import { blockIndex, blocks, ci, focusAt, openApp, typeText, wc } from './helpers'
 
 /** The Claims tab's rows: "claim: status | kind: notice". Read in one go, so a re-render can't strand it. */
 function rows(page: Page) {
@@ -19,11 +19,11 @@ function rows(page: Page) {
 test('the Claims tab lists each claim with its status, flags a canceled claim still rejected, and goes to the paragraph', async ({ page }) => {
   const frame = await openApp(page)
   await focusAt(page, frame, 0, 0)
-  await page.keyboard.type('Claims 1-4 are pending. Claim 4 has been canceled.')
+  await typeText(page, frame, 'Claims 1-4 are pending. Claim 4 has been canceled.')
   await page.keyboard.press('Enter')
   await page.keyboard.type('102 rejections')
   await page.keyboard.press('Enter')
-  await page.keyboard.type('Claims 1-2 and 4 are rejected under 35 U.S.C. 102(a)(1) as being anticipated by Smith.')
+  await typeText(page, frame, 'Claims 1-2 and 4 are rejected under 35 U.S.C. 102(a)(1) as being anticipated by Smith.')
   await page.keyboard.press('Enter')
   await expect.poll(async () => (await blocks(frame)).map((b) => b.text).join('\n')).toContain('anticipated by Smith.')
 
@@ -47,7 +47,7 @@ test('the Claims tab lists each claim with its status, flags a canceled claim st
   // The examiner drops claim 4 from the statement: the warning goes.
   await page.keyboard.press('Home')
   await page.keyboard.press('Shift+End')
-  await page.keyboard.type('Claims 1-2 are rejected under 35 U.S.C. 102(a)(1) as being anticipated by Smith.')
+  await typeText(page, frame, 'Claims 1-2 are rejected under 35 U.S.C. 102(a)(1) as being anticipated by Smith.')
   await page.keyboard.press('ArrowDown')
   await page.keyboard.press('Shift')
   await expect.poll(() => rows(page), { timeout: ci(10_000) }).toEqual([
@@ -58,7 +58,7 @@ test('the Claims tab lists each claim with its status, flags a canceled claim st
   ])
 
   // Discussion of claim 3, which the statement doesn't list: a mistake, once the caret leaves, as in the Outline.
-  await page.keyboard.type('Regarding claim 3, Smith teaches a lever.')
+  await typeText(page, frame, 'Regarding claim 3, Smith teaches a lever.')
   await page.keyboard.press('Enter')
   await expect.poll(() => rows(page), { timeout: ci(10_000) }).toEqual([
     '1: Rejected under § 102 over Smith',

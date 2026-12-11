@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { at, blockIndex, blocks, ci, focusAt, openApp, wc } from './helpers'
+import { at, blockIndex, blocks, ci, focusAt, openApp, typeText, wc } from './helpers'
 
 /**
  * A key that changes nothing, so the editor host tells the app the user did something
@@ -113,7 +113,7 @@ test('while a rejection is written, the Outline lists its claims and flags one d
   // Discussion of claim 4: nothing is flagged while it's being typed …
   await page.keyboard.press('End')
   await page.keyboard.press('Enter')
-  await page.keyboard.type('Regarding claim 4, Smith teaches a lever.')
+  await typeText(page, frame, 'Regarding claim 4, Smith teaches a lever.')
   await page.waitForTimeout(ci(600))
   expect(await rejectionLines(page)).toEqual([['row', 'Claims 1–3 · § 103 over Smith']])
   // … and once the caret leaves the paragraph, claim 4 is listed and flagged.
@@ -135,7 +135,7 @@ test('while a rejection is written, the Outline lists its claims and flags one d
   // … until the statement lists claim 4.
   await page.keyboard.press('Home')
   await page.keyboard.press('Shift+End')
-  await page.keyboard.type('Claims 1-4 are rejected under 35 U.S.C. 103 as being unpatentable over Smith.')
+  await typeText(page, frame, 'Claims 1-4 are rejected under 35 U.S.C. 103 as being unpatentable over Smith.')
   await expect.poll(async () => (await blocks(frame))[statement].text).toBe('Claims 1-4 are rejected under 35 U.S.C. 103 as being unpatentable over Smith.')
   await expect.poll(() => rejectionLines(page), { timeout: ci(10_000) }).toEqual([['row', 'Claims 1–4 · § 103 over Smith']])
 })
@@ -149,7 +149,7 @@ test('claims pasted under a statement are listed as not written up until each is
   await focusAt(page, frame, 0, 0)
   await page.keyboard.type('103 rejections')
   await page.keyboard.press('Enter')
-  await page.keyboard.type('Claims  is/are rejected under 35 U.S.C. 103 as being unpatentable over Greg.')
+  await typeText(page, frame, 'Claims  is/are rejected under 35 U.S.C. 103 as being unpatentable over Greg.')
   await page.keyboard.press('Enter')
   // The claim set, pasted as plain text.
   await page.evaluate(() =>
@@ -176,7 +176,7 @@ test('claims pasted under a statement are listed as not written up until each is
   await expect.poll(async () => (await wc<{ focus: { path: number[] } }>(frame, 'document.selection')).focus.path).toEqual([twelve])
   await page.keyboard.press('End')
   await page.keyboard.press('Enter')
-  await page.keyboard.type('Greg shows a sheet 14 with eye holes 16.')
+  await typeText(page, frame, 'Greg shows a sheet 14 with eye holes 16.')
   await page.waitForTimeout(ci(600))
   await expect(pending).toHaveText('Not written up yet: 12–13')
   await page.keyboard.press('Enter')
@@ -188,11 +188,11 @@ test('the Outline lists objected and allowable claims under their headings as th
   await focusAt(page, frame, 0, 0)
   await page.keyboard.type('Claim Objections')
   await page.keyboard.press('Enter')
-  await page.keyboard.type('Claims 2, 4- are objected to because of the following informalities:')
+  await typeText(page, frame, 'Claims 2, 4- are objected to because of the following informalities:')
   await page.keyboard.press('Enter')
-  await page.keyboard.type('Allowable Subject Matter')
+  await typeText(page, frame, 'Allowable Subject Matter')
   await page.keyboard.press('Enter')
-  await page.keyboard.type('Claim 5 is objected to as being dependent upon a rejected base claim, but would be allowable if rewritten.')
+  await typeText(page, frame, 'Claim 5 is objected to as being dependent upon a rejected base claim, but would be allowable if rewritten.')
   await expect.poll(async () => (await blocks(frame)).map((b) => b.text).join('\n')).toContain('would be allowable if rewritten.')
   // From the keyboard: in WebKit, after typing in the editor, a click on the tab is lost (Playwright
   // says the page's <html> takes it, though elementFromPoint finds the tab).
@@ -218,11 +218,11 @@ test('claims allowed but also rejected get a warning once the caret leaves, unti
   await focusAt(page, frame, 0, 0)
   await page.keyboard.type('102 rejections')
   await page.keyboard.press('Enter')
-  await page.keyboard.type('Claims 1-2 are rejected under 35 U.S.C. 102(a)(1) as being anticipated by Smith.')
+  await typeText(page, frame, 'Claims 1-2 are rejected under 35 U.S.C. 102(a)(1) as being anticipated by Smith.')
   await page.keyboard.press('Enter')
-  await page.keyboard.type('Allowable Subject Matter')
+  await typeText(page, frame, 'Allowable Subject Matter')
   await page.keyboard.press('Enter')
-  await page.keyboard.type('Claims 1-3 are allowed.')
+  await typeText(page, frame, 'Claims 1-3 are allowed.')
   await expect.poll(async () => (await blocks(frame)).map((b) => b.text).join('\n')).toContain('Claims 1-3 are allowed.')
   const allowed = await blockIndex(frame, 'Claims 1-3 are allowed.')
 
@@ -244,7 +244,7 @@ test('claims allowed but also rejected get a warning once the caret leaves, unti
   // The examiner corrects the paragraph: the warning goes.
   await focusAt(page, frame, allowed, 0)
   await page.keyboard.press('Shift+End')
-  await page.keyboard.type('Claim 3 is allowed.')
+  await typeText(page, frame, 'Claim 3 is allowed.')
   await page.keyboard.press('ArrowDown')
   await activity(page)
   await expect(rows).toHaveText(['Claim 3 · allowed'], { timeout: ci(10_000) })

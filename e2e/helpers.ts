@@ -116,6 +116,24 @@ export function unzipText(bytes: Uint8Array): Record<string, string> {
   return out
 }
 
+/**
+ * Type `text` at the caret: all but its last character with WordCraft's text.insert (one step), the last
+ * with a real key, so the app reacts to a key as when the examiner types. Typing key by key takes about
+ * 0.7 s a character in Chromium on GitHub's runners (no GPU: WordCraft draws every key in software), so
+ * a long sentence would use up a test's time. Keep real keys where they matter (a typed "3. " numbers).
+ */
+export async function typeText(page: Page, frame: Frame, text: string) {
+  // Keys pressed just before (End, Enter) are applied on WordCraft's next frame: let it draw first, or
+  // the text goes in where the caret was before them.
+  await frame.evaluate(() => new Promise<void>((done) => {
+    let n = 3
+    const tick = () => (--n > 0 ? requestAnimationFrame(tick) : done())
+    requestAnimationFrame(tick)
+  }))
+  if (text.length > 1) await wc(frame, 'text.insert', { text: text.slice(0, -1) })
+  await page.keyboard.type(text.slice(-1))
+}
+
 /** Open the test fixture through the title bar's Open button. */
 export async function openFixture(page: Page, frame: Frame) {
   await page.getByTestId('open-docx').setInputFiles(FIXTURE)
