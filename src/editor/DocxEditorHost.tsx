@@ -30,6 +30,7 @@ export function DocxEditorHost({ onReady, className, ...options }: DocxEditorHos
       onDownload: (bytes, name) => optsRef.current.onDownload?.(bytes, name),
       onError: (e) => optsRef.current.onError?.(e),
       onF9: (back) => optsRef.current.onF9?.(back),
+      onActivity: () => optsRef.current.onActivity?.(),
     })
     readyRef.current(editor)
     return () => {

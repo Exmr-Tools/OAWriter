@@ -48,6 +48,18 @@ window.addEventListener(
   true,
 )
 
+// The Outline panel follows the document and the caret. WordCraft only reports unsaved changes
+// appearing or going away, so tell OAWriter after each key, click, paste or drop (once things settle):
+// it reads the outline again (oa:activity, handled in src/editor/docEditor.ts).
+if (window.parent !== window) {
+  let timer = 0
+  const changed = () => {
+    clearTimeout(timer)
+    timer = setTimeout(() => window.parent.postMessage({ type: 'oa:activity' }, location.origin), 150)
+  }
+  for (const type of ['keyup', 'pointerup', 'paste', 'cut', 'drop']) window.addEventListener(type, changed, true)
+}
+
 // The editor is a 71 MB WebAssembly file (cached by the browser after the first visit): show progress
 // while it downloads, so a slow first load doesn't look stuck.
 const label = document.getElementById('wordcraft_loading')

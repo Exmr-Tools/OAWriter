@@ -116,6 +116,19 @@ export function unzipText(bytes: Uint8Array): Record<string, string> {
   return out
 }
 
+/**
+ * Type `text` at the caret: all but its last character as one text input (as a paste or an input method
+ * gives it), the last as a real key, so the app reacts to a key as when the examiner types. Typing key by
+ * key takes about 0.7 s a character in Chromium on GitHub's runners (no GPU: WordCraft draws every key
+ * in software), so a long sentence would use up a test's time. The text input goes through the browser
+ * after the keys pressed before it (End, Shift+End), so it lands where they leave the caret. Keep real
+ * keys where they matter (a typed "3. " numbers).
+ */
+export async function typeText(page: Page, _frame: Frame, text: string) {
+  if (text.length > 1) await page.keyboard.insertText(text.slice(0, -1))
+  await page.keyboard.type(text.slice(-1))
+}
+
 /** Open the test fixture through the title bar's Open button. */
 export async function openFixture(page: Page, frame: Frame) {
   await page.getByTestId('open-docx').setInputFiles(FIXTURE)

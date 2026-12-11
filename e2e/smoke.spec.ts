@@ -52,9 +52,8 @@ test('opens a .docx and downloads it with Word structures intact', async ({ page
   const external = trackExternalRequests(page)
   const frame = await openApp(page, { newDocument: true })
   await openFixture(page, frame)
-  // Only one document stays open in the editor.
-  const docs = await wc<{ documents: unknown[] }>(frame, 'view.switchWindows')
-  expect(docs.documents).toHaveLength(1)
+  // Only one document stays open in the editor (the old one closes just after the new one shows).
+  await expect.poll(async () => (await wc<{ documents: unknown[] }>(frame, 'view.switchWindows')).documents.length).toBe(1)
 
   const download = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Download .docx' }).click()
