@@ -1,4 +1,6 @@
 import { expect, test, type Page, type Route } from '@playwright/test'
+import { statSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { ci, editorFrame, trackExternalRequests } from './helpers'
 
 // A first visit: no `oa-welcome-hidden` (openApp in helpers.ts sets it for every other test).
@@ -123,6 +125,36 @@ test('the bar grows with the download, then the editor starts', async ({ page, b
   expect(percents).toEqual([...percents].sort((a, b) => a - b))
   expect(seen).toContain('100|Starting the editor…')
   expect(seen[seen.length - 1]).toBe('100|✓ OA Writer is ready')
+})
+
+test('the percentage is real when the server compresses the editor, as GitHub Pages does', async ({ page }) => {
+  // Served compressed, the size in the response is the compressed one, while the download counts
+  // unpacked bytes: only the size OAWriter passes the editor page (?wasmSize=) gives a true percentage.
+  // Without it, the editor counts megabytes instead (oa-host.js: total 0 when the response is encoded).
+  // Test browsers don't unpack a response a test supplies, so this one stays unpacked and is marked
+  // encoded ('identity'), which is what oa-host.js checks.
+  const unpacked = statSync(fileURLToPath(new URL('../public/wordcraft/wordcraft-web_bg.wasm', import.meta.url))).size
+  await page.route(WASM, async (route) => {
+    const original = await route.fetch()
+    await route.fulfill({
+      status: 200,
+      headers: { 'content-type': 'application/wasm', 'content-encoding': 'identity' },
+      body: await original.body(),
+    })
+  })
+  // Every total the editor page reports while it downloads.
+  await page.addInitScript(() => {
+    const totals: number[] = ((window as unknown as { totals: number[] }).totals = [])
+    window.addEventListener('message', (e) => {
+      if (e.data?.type === 'oa:progress') totals.push(e.data.total)
+    })
+  })
+  await page.goto('./')
+  await waitReady(page)
+  const totals = await page.evaluate(() => (window as unknown as { totals: number[] }).totals)
+  // At least one report during the download (the last comes when it's complete), all with the real size.
+  expect(totals.length).toBeGreaterThanOrEqual(2)
+  expect([...new Set(totals)]).toEqual([unpacked])
 })
 
 test('cannot be closed while the editor loads', async ({ page }) => {
