@@ -30,6 +30,7 @@ dist-ssr
 .claude/
 test-results/
 playwright-report/
+blob-report/
 # Committed on purpose: the scrubbed template, the new office actions built from it, and the synthetic e2e fixture
 !public/templates/oa-template.docx
 !public/templates/oa-new-aia.docx
