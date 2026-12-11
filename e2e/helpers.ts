@@ -117,20 +117,15 @@ export function unzipText(bytes: Uint8Array): Record<string, string> {
 }
 
 /**
- * Type `text` at the caret: all but its last character with WordCraft's text.insert (one step), the last
- * with a real key, so the app reacts to a key as when the examiner types. Typing key by key takes about
- * 0.7 s a character in Chromium on GitHub's runners (no GPU: WordCraft draws every key in software), so
- * a long sentence would use up a test's time. Keep real keys where they matter (a typed "3. " numbers).
+ * Type `text` at the caret: all but its last character as one text input (as a paste or an input method
+ * gives it), the last as a real key, so the app reacts to a key as when the examiner types. Typing key by
+ * key takes about 0.7 s a character in Chromium on GitHub's runners (no GPU: WordCraft draws every key
+ * in software), so a long sentence would use up a test's time. The text input goes through the browser
+ * after the keys pressed before it (End, Shift+End), so it lands where they leave the caret. Keep real
+ * keys where they matter (a typed "3. " numbers).
  */
-export async function typeText(page: Page, frame: Frame, text: string) {
-  // Keys pressed just before (End, Enter) are applied on WordCraft's next frame: let it draw first, or
-  // the text goes in where the caret was before them.
-  await frame.evaluate(() => new Promise<void>((done) => {
-    let n = 3
-    const tick = () => (--n > 0 ? requestAnimationFrame(tick) : done())
-    requestAnimationFrame(tick)
-  }))
-  if (text.length > 1) await wc(frame, 'text.insert', { text: text.slice(0, -1) })
+export async function typeText(page: Page, _frame: Frame, text: string) {
+  if (text.length > 1) await page.keyboard.insertText(text.slice(0, -1))
   await page.keyboard.type(text.slice(-1))
 }
 
