@@ -11,7 +11,9 @@ export default defineConfig({
   expect: { timeout: process.env.CI ? 15_000 : 5_000 },
   retries: process.env.CI ? 1 : 0,
   fullyParallel: true,
-  reporter: 'list',
+  // On CI each machine runs a slice of the tests (--shard) and also writes its results to blob-report/,
+  // merged into one report afterwards (.github/workflows/deploy.yml).
+  reporter: process.env.CI ? [['list'], ['blob']] : 'list',
   use: {
     baseURL: `http://localhost:${PORT}/OAWriter/`,
     acceptDownloads: true,

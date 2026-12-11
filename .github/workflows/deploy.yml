@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   # Nothing goes live unless lint, the unit tests and the browser tests pass.
-  test:
+  checks:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -33,20 +33,75 @@ jobs:
 
       - run: npm run test:run
 
+  # The browser tests, split across machines that run at the same time: each takes one slice of them
+  # (Playwright's --shard). On one machine they took about 40 minutes. A failing slice doesn't stop the others.
+  e2e:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
       - run: npx playwright install --with-deps chromium webkit
 
-      # Builds the site and runs the e2e tests against it (playwright.config.ts), in Chromium and WebKit.
-      - run: npm run test:e2e
+      # Builds the site and runs this slice of the e2e tests against it (playwright.config.ts), in Chromium and WebKit.
+      - run: npm run test:e2e -- --shard=${{ matrix.shard }}/6
+
+      # This slice's results, for the combined report (e2e-report).
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: blob-report-${{ matrix.shard }}
+          path: blob-report/
+          retention-days: 1
 
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: playwright-results
+          name: playwright-results-${{ matrix.shard }}
           path: test-results/
           retention-days: 7
 
+  # One HTML report for the whole run, from every slice (the run's "playwright-report" artifact).
+  e2e-report:
+    needs: e2e
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: all-blob-reports
+          pattern: blob-report-*
+          merge-multiple: true
+
+      - run: npx playwright merge-reports --reporter html ./all-blob-reports
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: playwright-report/
+          retention-days: 7
+
   deploy:
-    needs: test
+    needs: [checks, e2e]
     # Publish only from main (not from pull requests or a manual run on another branch).
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
