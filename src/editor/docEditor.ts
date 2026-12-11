@@ -54,6 +54,8 @@ export interface DocEditorOptions {
   /** A file to hand to the browser as a download (Save As, Export as PDF, …). */
   onDownload?: (bytes: Uint8Array, fileName: string) => void
   onError?: (error: unknown) => void
+  /** The editor's download, as it arrives (`total` 0: size unknown). Done when `loaded >= total`. */
+  onProgress?: (progress: { loaded: number; total: number }) => void
   /** F9 (next fill-in) or Shift+F9 (previous) pressed in the editor. */
   onF9?: (back: boolean) => void
   /** A key, click, paste or drop in the editor: the document or the caret may have changed. */
@@ -129,6 +131,8 @@ interface HostWindow extends Window {
   wordcraft?: WordCraftApi
   /** Set by oa-host.js: resolves once Tinos/Arimo are installed. */
   oaFontsReady?: Promise<void>
+  /** Set by oa-host.js as it starts: its files loaded. */
+  oaHost?: boolean
 }
 
 interface OpenDocuments {
@@ -142,6 +146,8 @@ type HostMessage =
   | { type: 'wordcraft:failed'; error: string }
   | { type: 'oa:f9'; back: boolean }
   | { type: 'oa:activity' }
+  | { type: 'oa:progress'; loaded: number; total: number }
+  | { type: 'oa:failed'; error: string }
 
 /** The editor page inside the iframe, relative to the app's base URL. */
 export const EDITOR_URL = `${import.meta.env.BASE_URL}wordcraft/oa-host.html`
@@ -153,7 +159,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 export function mountDocEditor(container: HTMLElement, opts: DocEditorOptions): DocEditor {
   const iframe = document.createElement('iframe')
   iframe.title = 'Office action editor'
-  iframe.src = `${EDITOR_URL}?host=parent&author=${encodeURIComponent(opts.author)}`
+  iframe.src = `${EDITOR_URL}?host=parent&author=${encodeURIComponent(opts.author)}&wasmSize=${__WASM_SIZE__}`
   iframe.allow = 'clipboard-read; clipboard-write'
   iframe.className = 'block h-full w-full border-0'
   container.appendChild(iframe)
@@ -178,25 +184,49 @@ export function mountDocEditor(container: HTMLElement, opts: DocEditorOptions): 
   })
   ready.catch(() => {}) // reported through onError; callers see the rejection when they use the editor
 
+  let failed = false
+  const fail = (err: Error) => {
+    if (failed) return
+    failed = true
+    markFailed(err)
+    opts.onError?.(err)
+  }
+  // The editor page loaded but oa-host.js never started (a file of the editor missing, or the page
+  // itself): nothing else would report it, and OAWriter would wait forever.
+  iframe.addEventListener('load', () => {
+    const win = iframe.contentWindow as HostWindow | null
+    let started: boolean | undefined
+    try {
+      if (win?.location.href === 'about:blank') return
+      started = win?.oaHost
+    } catch { /* not our page */ }
+    if (!started) fail(new Error('The editor could not load: its files are missing.'))
+  })
+
   const onMessage = (e: MessageEvent) => {
     if (e.origin !== location.origin) return
     const msg = e.data as HostMessage
     // In WebKit, oa-host.js's messages now and then arrive with this page as their source (the whole
-    // time the page is open). oa:activity only asks for a re-read, so it is taken from either.
-    const fromEditor = e.source === iframe.contentWindow || (msg?.type === 'oa:activity' && e.source === window)
+    // time the page is open). Its own messages (oa:…) only come from oa-host.js, so they're taken from either.
+    const fromEditor = e.source === iframe.contentWindow || (typeof msg?.type === 'string' && msg.type.startsWith('oa:') && e.source === window)
     if (!fromEditor) return
     switch (msg?.type) {
       case 'wordcraft:ready':
         markReady()
         break
-      case 'wordcraft:failed': {
-        const err = new Error(
-          `The editor could not start: ${msg.error}. OAWriter needs a browser with WebGPU or WebGL2 (current Safari, Edge or Chrome).`,
+      case 'wordcraft:failed':
+        fail(
+          new Error(
+            `The editor could not start: ${msg.error}. OAWriter needs a browser with WebGPU or WebGL2 (current Safari, Edge or Chrome).`,
+          ),
         )
-        markFailed(err)
-        opts.onError?.(err)
         break
-      }
+      case 'oa:failed':
+        fail(new Error(`The editor could not load (${msg.error}).`))
+        break
+      case 'oa:progress':
+        opts.onProgress?.({ loaded: msg.loaded, total: msg.total })
+        break
       case 'oa:f9':
         opts.onF9?.(msg.back)
         break

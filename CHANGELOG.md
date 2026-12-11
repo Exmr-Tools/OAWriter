@@ -4,6 +4,39 @@ What changed in each merge to `main`, for developers. The design and the reasons
 `docs/docx-migration.md` (by phase). Every change to how WordCraft behaves is recorded in
 `docs/wordcraft-changes.md`.
 
+## Unreleased (branch `feat/welcome-dialog`): welcome dialog on the first visit
+
+- **A welcome dialog on the first visit** (`src/components/ui/WelcomeDialog.tsx`): six features, then
+  how loading is going, over the editor, which keeps loading behind a light backdrop. The feature
+  wording is one array in the component, and its colors one object (`WELCOME_COLORS`), the start of the
+  purple look.
+- **Loading as a growing green bar**: "Loading editor… 47%" as the editor's WebAssembly file downloads
+  (`oa:progress` from `oa-host.js`), then "Starting the editor…" until the document is open, then
+  "✓ OA Writer is ready". The percentage is real on GitHub Pages too, which compresses the file: the
+  app passes its unpacked size from the build (`?wasmSize=`, `__WASM_SIZE__`); the editor's own label in
+  the iframe shows a percentage there now as well, instead of megabytes.
+- **It can't be closed until the editor is ready**: no ✕, Get started grayed out, Escape ignored.
+  Then ✕, Get started or Escape close it; a click on the backdrop never does, and it can't be moved.
+  Closing it sets `localStorage['oa-welcome-hidden'] = '1'`, so it shows once; there is no way to
+  reopen it but clearing that key.
+- **A failed load says so** in the dialog: a red bar, "OA Writer couldn't finish loading." with the
+  details, a **Reload page** button, and Close (✕, Escape) to see the page. Failures that used to leave
+  OAWriter on "Loading…" forever are now reported: a failed or missing WebAssembly download
+  (`oa:failed`) and an editor page that never started (`docEditor.ts` checks `window.oaHost` on the
+  iframe's `load`). `docs/wordcraft-changes.md` §2.12.
+- The dialog keeps the keyboard while it's open: WordCraft focuses its own canvas when it starts, so
+  focus goes back to the dialog's control that last had it. A new document doesn't take the caret
+  while the dialog shows; closing the dialog gives focus back to what had it before (the page, on a
+  first visit).
+- The version shown in the dialog is `package.json`'s, as `__APP_VERSION__` (`define` in
+  `vite.config.ts`, declared in `src/globals.d.ts`).
+- **The side panel opens 500 px wide** (was 320; still 200–600 by dragging).
+- Tests: `openApp` (`e2e/helpers.ts`) sets `oa-welcome-hidden` before loading, so other tests never see
+  the dialog. `e2e/welcome.spec.ts` covers a first visit (features, the bar growing with a slowed
+  download, locked while loading, a failed download, a missing editor file, no outside requests, focus
+  and Tab, Escape, ✕, Get started, the backdrop, after a reload);
+  `WelcomeDialog.test.tsx` the component.
+
 ## Unreleased (branch `outline-claims`): the Outline and Claims tabs
 
 Design, rules and how they were checked: `docs/outline-claims.md`.

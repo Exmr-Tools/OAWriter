@@ -32,6 +32,8 @@ const BLANK_TEMPLATE = fileURLToPath(new URL('../public/templates/oa-template.do
  * (opened with Open .docx…), unless `newDocument`: the new office action as the app makes it.
  */
 export async function openApp(page: Page, { newDocument = false } = {}): Promise<Frame> {
+  // The welcome dialog shows on a first visit and would sit over the editor (e2e/welcome.spec.ts tests it).
+  await page.addInitScript(() => localStorage.setItem('oa-welcome-hidden', '1'))
   await page.goto('./')
   // Open: no "Loading…" or error (a new office action is saved as it's made: "Saved in browser …").
   await expect(page.getByTestId('doc-status')).toHaveText(/^(|Saved in browser.*)$/, { timeout: ci(60_000) })

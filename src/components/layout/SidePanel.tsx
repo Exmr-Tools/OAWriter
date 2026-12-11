@@ -10,6 +10,8 @@ const TABS: { id: SideTab; label: string }[] = [
 
 const MIN_WIDTH = 200
 const MAX_WIDTH = 600
+/** Wide enough for form paragraph names and the Outline's rejection rows without wrapping much. */
+const DEFAULT_WIDTH = 500
 
 interface SidePanelProps {
   /** The tab shown, or null: the panel is closed (it stays mounted, so the form paragraphs keep their state). */
@@ -24,9 +26,9 @@ interface SidePanelProps {
 
 /** The right-hand panel: Form paragraphs, Outline and Claims as tabs, one at a time, resizable from its left edge. */
 export function SidePanel({ tab, onTab, formParagraphs, outline, claims }: SidePanelProps) {
-  const [width, setWidth] = useState(320)
+  const [width, setWidth] = useState(DEFAULT_WIDTH)
   const dragStartX = useRef(0)
-  const dragStartWidth = useRef(320)
+  const dragStartWidth = useRef(DEFAULT_WIDTH)
 
   const onResizePointerDown = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault()

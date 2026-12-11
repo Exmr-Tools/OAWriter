@@ -31,6 +31,7 @@ export function DocxEditorHost({ onReady, className, ...options }: DocxEditorHos
       onError: (e) => optsRef.current.onError?.(e),
       onF9: (back) => optsRef.current.onF9?.(back),
       onActivity: () => optsRef.current.onActivity?.(),
+      onProgress: (p) => optsRef.current.onProgress?.(p),
     })
     readyRef.current(editor)
     return () => {
