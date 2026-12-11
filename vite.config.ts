@@ -3,6 +3,7 @@ import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import path from 'path'
+import { readFileSync, statSync } from 'fs'
 
 // No-network guarantee for the built site: the page may load only its own files. Office actions
 // can hold confidential, unpublished application content, so nothing may be sent elsewhere.
@@ -28,8 +29,25 @@ const cspPlugin = (): Plugin => ({
   ],
 })
 
+// The version shown in the welcome dialog, from package.json (read here, so `npx vite build` has it too).
+const APP_VERSION: string = JSON.parse(readFileSync(path.resolve(__dirname, 'package.json'), 'utf8')).version
+
+// The editor's unpacked WebAssembly size, so its download shows a percentage even when the server
+// compresses it (oa-host.js, ?wasmSize=). 0 if the file isn't there: megabytes are shown instead.
+const WASM_SIZE = (() => {
+  try {
+    return statSync(path.resolve(__dirname, 'public/wordcraft/wordcraft-web_bg.wasm')).size
+  } catch {
+    return 0
+  }
+})()
+
 export default defineConfig({
   base: '/OAWriter/',
+  define: {
+    __APP_VERSION__: JSON.stringify(APP_VERSION),
+    __WASM_SIZE__: JSON.stringify(WASM_SIZE),
+  },
   plugins: [react(), tailwindcss(), cspPlugin()],
   resolve: {
     alias: {

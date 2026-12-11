@@ -50,6 +50,19 @@
   }
 }
 
+/* ─── Welcome dialog: the indeterminate loading bar (a segment sliding along the track) ───────── */
+
+@keyframes oa-indeterminate {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(400%); }
+}
+.oa-indeterminate {
+  animation: oa-indeterminate 1.4s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .oa-indeterminate { animation-duration: 4s; }
+}
+
 /* ─── 98.css-style tree view (FP panel) ────────────────────────────────────── */
 
 ul.tree-view {

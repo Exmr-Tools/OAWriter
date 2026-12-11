@@ -60,22 +60,45 @@ if (window.parent !== window) {
   for (const type of ['keyup', 'pointerup', 'paste', 'cut', 'drop']) window.addEventListener(type, changed, true)
 }
 
-// The editor is a 71 MB WebAssembly file (cached by the browser after the first visit): show progress
-// while it downloads, so a slow first load doesn't look stuck.
+// Tells OAWriter this page started: its imports loaded (docEditor.ts reports a failure if the page
+// finishes loading without it).
+window.oaHost = true
+
+/** A message to OAWriter (only when the page runs in OAWriter's iframe). */
+const toOAWriter = (msg) => {
+  if (window.parent !== window) window.parent.postMessage(msg, location.origin)
+}
+
+// The editor is a 60 MB WebAssembly file (cached by the browser after the first visit): show progress
+// while it downloads, so a slow first load doesn't look stuck, and send it to OAWriter (oa:progress) for
+// the welcome dialog. With compression on the wire (GitHub Pages gzips it) Content-Length is the
+// compressed size while the stream counts unpacked bytes, so OAWriter passes the unpacked size it was
+// built with (?wasmSize=); without either, megabytes are shown instead of a percentage.
 const label = document.getElementById('wordcraft_loading')
+const builtSize = Number(new URLSearchParams(location.search).get('wasmSize')) || 0
 async function fetchWithProgress(url) {
   const res = await fetch(url)
-  if (!res.ok || !res.body || !label) return res
-  // With compression on the wire, Content-Length is the compressed size: show megabytes instead.
-  const total = res.headers.get('content-encoding') ? 0 : Number(res.headers.get('content-length')) || 0
+  if (!res.ok) throw new Error(`${url.replace('./', '')}: HTTP ${res.status}`)
+  if (!res.body) return res
+  const total = builtSize || (res.headers.get('content-encoding') ? 0 : Number(res.headers.get('content-length')) || 0)
   let loaded = 0
+  let shown = ''
   const progress = new TransformStream({
     transform(chunk, controller) {
       loaded += chunk.byteLength
-      label.textContent = total
-        ? `Loading editor… ${Math.floor((loaded * 100) / total)}%`
-        : `Loading editor… ${Math.round(loaded / 1048576)} MB`
+      const text = total
+        ? `${Math.min(100, Math.floor((loaded * 100) / total))}%`
+        : `${Math.round(loaded / 1048576)} MB`
+      // Once per percent (or megabyte), not for every chunk.
+      if (text !== shown) {
+        shown = text
+        if (label) label.textContent = `Loading editor… ${text}`
+        toOAWriter({ type: 'oa:progress', loaded, total })
+      }
       controller.enqueue(chunk)
+    },
+    flush() {
+      toOAWriter({ type: 'oa:progress', loaded, total: total || loaded })
     },
   })
   return new Response(res.body.pipeThrough(progress), { headers: { 'Content-Type': 'application/wasm' } })
@@ -85,6 +108,7 @@ try {
   await init({ module_or_path: fetchWithProgress('./wordcraft-web_bg.wasm') })
 } catch (e) {
   if (label) label.textContent = 'The editor could not load. Reload the page to try again.'
+  toOAWriter({ type: 'oa:failed', error: e instanceof Error ? e.message : String(e) })
   throw e
 }
 label?.remove()

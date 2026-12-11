@@ -3,6 +3,7 @@ import { FormParagraphPanel, type FpInserter } from '@/components/form-paragraph
 import { OutlinePanel } from '@/components/outline/OutlinePanel'
 import { ClaimsPanel } from '@/components/claims/ClaimsPanel'
 import { SidePanel, type SideTab } from '@/components/layout/SidePanel'
+import { WelcomeDialog } from '@/components/ui/WelcomeDialog'
 import { DocxEditorHost } from '@/editor/DocxEditorHost'
 import { EditorContext } from '@/editor/EditorContext'
 import { downloadFile, type DocEditor } from '@/editor/docEditor'
@@ -12,7 +13,7 @@ import { fileNameFor, formatAppNumber, getCustomProps } from '@/editor/docProps'
 import { PLACEHOLDER_PROPS } from '@/editor/docPropsXml'
 import { clearCurrentDoc, loadCurrentDoc } from '@/editor/persist'
 import { useAutoSave } from '@/hooks/useAutoSave'
-import { LEGACY_STORAGE_KEYS, StorageKey } from '@/constants/storage'
+import { LEGACY_STORAGE_KEYS, StorageKey, readWelcomeHidden, writeWelcomeHidden } from '@/constants/storage'
 
 const TEMPLATE_URL = `${import.meta.env.BASE_URL}templates/oa-template.docx`
 
@@ -94,6 +95,19 @@ export function OAEditor() {
   const [appNum, setAppNum] = useState('')
   const [artUnit, setArtUnit] = useState('')
   const [status, setStatus] = useState<string | null>('Loading…')
+  // The welcome dialog, on the first visit. Closing it is remembered, so it shows only once.
+  const [welcomeOpen, setWelcomeOpen] = useState(() => !readWelcomeHidden())
+  const welcomeOpenRef = useRef(welcomeOpen)
+  welcomeOpenRef.current = welcomeOpen
+  // The editor's download, for the welcome dialog (only while it shows).
+  const [download, setDownload] = useState<{ loaded: number; total: number } | null>(null)
+  const onProgress = useCallback((p: { loaded: number; total: number }) => {
+    if (welcomeOpenRef.current) setDownload(p)
+  }, [])
+  const closeWelcome = useCallback(() => {
+    writeWelcomeHidden()
+    setWelcomeOpen(false)
+  }, [])
   // Values last written into (or read from) the document, to skip no-op updates on blur.
   const applied = useRef({ appNum: '', artUnit: '' })
   // Header updates run one at a time.
@@ -127,7 +141,8 @@ export function OAEditor() {
   const openNew = useCallback(async (ed: DocEditor) => {
     showProps(await openNewDocument(ed, regimeRef.current))
     bump()
-    ed.focus()
+    // Not while the welcome dialog is open: it keeps the keyboard until it's closed.
+    if (!welcomeOpenRef.current) ed.focus()
   }, [showProps, bump])
 
   // First mount: restore the autosaved document, else start from the template.
@@ -415,6 +430,7 @@ export function OAEditor() {
             onError={report}
             onF9={(back) => void handleF9(back)}
             onActivity={bump}
+            onProgress={onProgress}
           />
           <SidePanel
             tab={sideTab}
@@ -425,6 +441,7 @@ export function OAEditor() {
           />
         </div>
       </div>
+      <WelcomeDialog open={welcomeOpen} status={status} download={download} onClose={closeWelcome} />
     </EditorContext.Provider>
   )
 }

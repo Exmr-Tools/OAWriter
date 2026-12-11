@@ -56,6 +56,8 @@ Each change runs before WordCraft sees the event, through capture-phase listener
 10. **One undo for a form paragraph insert:** *removed in OAWriter_local.* The insert is one `oa.group` in our WordCraft copy, so it's one undo step of WordCraft's own, labelled "Insert Form Paragraph". Key and ribbon Undo/Redo need nothing from OAWriter. (Before: `window.oaUndoGroup(steps)`, `edit.undoTo`, repeated `edit.redo`, and watching the ribbon's Undo and Redo buttons.)
 11. **Edits and caret moves are reported** (Outline and Claims tabs). After a key, click, paste, cut or drop in the editor (150 ms after the last one), `oa-host.js` posts `{ type: 'oa:activity' }` to OAWriter, which reads the document again if the Outline or Claims tab is showing. Listeners only: nothing is cancelled. `docEditor.ts` takes this one message from its own page as well as from the editor's frame: in WebKit, some page loads give every `oa-host.js` message the parent page as its source.
    - *Why:* WordCraft's host messages only say when unsaved changes appear or go away (`wordcraft:dirty`), not on each edit or caret move, and the tabs follow both.
+12. **Loading is reported** (welcome dialog). As the WebAssembly file downloads, `oa-host.js` posts `{ type: 'oa:progress', loaded, total }` once per percent (or megabyte), and once more when it's complete; if the download or WordCraft's start fails, it posts `{ type: 'oa:failed', error }`. It sets `window.oaHost = true` as it starts, so `docEditor.ts` can tell, on the iframe's `load`, that the page never ran (a missing file) and report that as a failure too. The percentage uses the unpacked size OAWriter passes as `?wasmSize=` (from the build, `__WASM_SIZE__` in `vite.config.ts`): GitHub Pages gzips the file, so its Content-Length is the compressed size and the label used to show megabytes there. A download that isn't `ok` now fails with its HTTP status.
+   - *Why:* the welcome dialog shows the download as a growing bar, and can't be closed until the editor is ready, so a failure has to reach OAWriter: before, a failed download showed its message inside the iframe only, and OAWriter waited ("Loading…") forever.
 
 ## 3. How OAWriter drives WordCraft (`src/editor/docEditor.ts`)
 
@@ -63,7 +65,7 @@ These use WordCraft's public interfaces: `?host=parent` messages and `window.wor
 
 | Area | Vanilla | OAWriter | Why |
 |---|---|---|---|
-| Loading | Standalone page | Same-origin iframe `wordcraft/oa-host.html?host=parent&author=<name>` | Embedding with the host messages (`wordcraft:ready` / `dirty` / `save` / `failed`, and our `wordcraft:open`) |
+| Loading | Standalone page | Same-origin iframe `wordcraft/oa-host.html?host=parent&author=<name>&wasmSize=<bytes>`; download progress and load failures come back as `oa:progress` / `oa:failed` (§2.12) | Embedding with the host messages (`wordcraft:ready` / `dirty` / `save` / `failed`, and our `wordcraft:open`) |
 | Opening | Each open adds a document window | OAWriter posts `wordcraft:open` and then **closes every other document** (`file.closeDocument`) | One office action at a time |
 | Saving | Downloads a file | `?host=parent` sends the bytes to OAWriter, which **stores them in the browser (IndexedDB)**. Autosave runs `file.save` 1 s after the first edit, and on tab hide. Ctrl+S does the same | Work survives a reload. Nothing leaves the machine |
 | Save As / exports (PDF…) | Downloads | Arrive as `wordcraft:save` with `saveAs` or a non-.docx name; OAWriter turns them into **browser downloads** | Keeps vanilla's behavior for those |
