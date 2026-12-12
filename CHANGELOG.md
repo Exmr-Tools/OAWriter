@@ -4,7 +4,17 @@ What changed in each merge to `main`, for developers. The design and the reasons
 `docs/docx-migration.md` (by phase). Every change to how WordCraft behaves is recorded in
 `docs/wordcraft-changes.md`.
 
-## Unreleased (branch `fillin-click`): click a fill-in to select it
+## Unreleased (branch `fix/duplicate-font-load`): no fonts error on later visits
+
+- **No "OAWriter: could not load fonts … already available: Tinos" in the console.** WordCraft keeps
+  fonts added with `font.add` in IndexedDB and restores them when it starts, so on every visit after
+  the first, `oa-host.js`'s first `font.add` failed, and it logged the error and stopped. The fonts
+  were there all along (restored), so nothing looked wrong. Now "already available" counts as done
+  and the loop goes on to the next file.
+- Test: `e2e/smoke.spec.ts`, Tinos and Arimo load with no fonts error on the first visit and after
+  a reload (fails on the old code).
+
+## Merged (PR #5, branch `fillin-click`): click a fill-in to select it
 
 - **A click on a fill-in selects all of it**, as F9 does, so typing replaces the placeholder with
   plain (not bold) text. A click beside it, a drag, a long press, a double click or Shift/Ctrl/⌘+click

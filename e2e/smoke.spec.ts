@@ -14,6 +14,26 @@ test('starts from the OA template with zero external requests', async ({ page })
   expect(external).toEqual([])
 })
 
+test('Tinos and Arimo load without errors on the first visit and the next', async ({ page }) => {
+  // WordCraft keeps added fonts in IndexedDB and restores them on the next visit, before oa-host.js
+  // adds them again ("already available", which isn't an error).
+  const fontErrors: string[] = []
+  page.on('console', (m) => {
+    if (m.type() === 'error' && /font/i.test(m.text())) fontErrors.push(m.text())
+  })
+  let frame = await openApp(page, { newDocument: true })
+  for (const visit of ['first', 'next']) {
+    if (visit === 'next') {
+      await page.reload()
+      await expect(page.getByTestId('doc-status')).toHaveText(/^(|Saved in browser.*)$/, { timeout: ci(60_000) })
+      frame = await editorFrame(page)
+    }
+    await frame.evaluate(() => (window as unknown as { oaFontsReady: Promise<void> }).oaFontsReady)
+    expect((await wc<{ fonts: unknown[] }>(frame, 'font.list')).fonts, visit).toHaveLength(8)
+  }
+  expect(fontErrors).toEqual([])
+})
+
 test('autosaves to IndexedDB and restores after reload', async ({ page }) => {
   const frame = await openApp(page)
   await focusAt(page, frame, 0, 0)

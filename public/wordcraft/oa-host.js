@@ -125,7 +125,13 @@ async function loadFonts() {
     const bytes = new Uint8Array(await (await fetch(`./fonts/${name}`)).arrayBuffer())
     let s = ''
     for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
-    await window.wordcraft.execute('font.add', { data: btoa(s), name })
+    try {
+      await window.wordcraft.execute('font.add', { data: btoa(s), name })
+    } catch (e) {
+      // WordCraft keeps added fonts in this origin's IndexedDB and restores them when it starts, so
+      // after the first visit they're already there: not an error, go on to the next one.
+      if (!String(e instanceof Error ? e.message : e).startsWith('already available')) throw e
+    }
   }
 }
 
