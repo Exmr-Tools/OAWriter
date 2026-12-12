@@ -92,6 +92,45 @@ test('typing replaces a fill-in with plain text, and F9 moves to the next one', 
   await expect.poll(async () => (await selectedFillin(frame))?.result).toBe('[ 4 ]') // wraps: [ 1 ] was filled in
 })
 
+test('a click on a fill-in selects all of it, and typing replaces it with plain text', async ({ page }) => {
+  const frame = await openApp(page)
+  await focusAt(page, frame, 0, 0)
+  await selectFp(page, '7.15.aia', '07-15-aia')
+  await insertSelected(page)
+  await page.getByRole('button', { name: /only$/ }).click()
+  await insertsDone(page, 1)
+  await expect.poll(async () => (await selectedFillin(frame))?.result).toBe('[ 1 ]')
+
+  // Where "[ 1 ]" is on screen: WordCraft's text input follows the caret (for IMEs). Read it with
+  // the caret at the fill-in's end (F9 from the top leaves it there) and at its start.
+  const inputAt = async () => {
+    await page.waitForTimeout(250)
+    return frame.evaluate(() => {
+      const r = document.querySelector('input,textarea')!.getBoundingClientRect()
+      return { x: r.x, y: r.y + Math.max(r.height, 8) / 2 }
+    })
+  }
+  await wc(frame, 'caret.set', { pos: at(0, 0) })
+  const { anchor } = await wc<{ anchor: { off: number } }>(frame, 'oa.nextFillin', {})
+  const end = await inputAt()
+  await wc(frame, 'caret.set', { pos: at(0, anchor.off) })
+  const start = await inputAt()
+  const box = (await page.locator('iframe[title="Office action editor"]').boundingBox())!
+  const y = box.y + start.y
+
+  // A click on "Claim(s)" just places the caret.
+  await page.mouse.click(box.x + start.x - 30, y)
+  await page.waitForTimeout(ci(300))
+  expect(await selectedFillin(frame)).toBeNull()
+  // A click on the fill-in selects all of it, as F9 does.
+  await page.mouse.click(box.x + (start.x + end.x) / 2, y)
+  await expect.poll(async () => (await selectedFillin(frame))?.result).toBe('[ 1 ]')
+  await page.keyboard.type('1-3')
+  await expect.poll(async () => (await blocks(frame))[0].text).toMatch(/^Claim\(s\) 1-3 is\/are rejected/)
+  const runs = ((await blocks(frame))[0] as unknown as { runs: { start: number; end: number; props?: { bold?: boolean } }[] }).runs
+  expect(runs.filter((r) => r.props?.bold && r.start < 15 && r.end > 12)).toEqual([])
+})
+
 test('F10 selects the next fill-in and asks for it with its prompt', async ({ page }) => {
   const frame = await openApp(page)
   await focusAt(page, frame, 0, 0)
