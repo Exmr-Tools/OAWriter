@@ -4,6 +4,17 @@ What changed in each merge to `main`, for developers. The design and the reasons
 `docs/docx-migration.md` (by phase). Every change to how WordCraft behaves is recorded in
 `docs/wordcraft-changes.md`.
 
+## Unreleased (branch `fillin-click`): click a fill-in to select it
+
+- **A click on a fill-in selects all of it**, as F9 does, so typing replaces the placeholder with
+  plain (not bold) text. A click beside it, a drag, a long press, a double click or Shift/Ctrl/⌘+click
+  selects as usual, and no mini toolbar shows (as after F9). In our WordCraft copy
+  (`oa::select_clicked_fillin` in `crates/ui-egui/src/oa.rs`, `fillin::around_caret`); the WordCraft
+  build in `public/wordcraft/` is rebuilt with it. That build also has `oa.outline`, which OAWriter
+  doesn't use (the Outline tab finds headings itself).
+- Test: `e2e/insert.spec.ts`, a click on "Claim(s)" places the caret, a click on [ 1 ] selects it, and
+  the typed text isn't bold.
+
 ## Unreleased (branch `feat/welcome-dialog`): welcome dialog on the first visit
 
 - **A welcome dialog on the first visit** (`src/components/ui/WelcomeDialog.tsx`): six features, then
