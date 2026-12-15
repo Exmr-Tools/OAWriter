@@ -1,9 +1,9 @@
 WordCraft web build from our copy (OAWriter_local)
 Source: our WordCraft copy (private), branch oawriter at 5d658dc0 + uncommitted changes
-Built: 2026-12-15T20:52:53Z (--release)
+Built: 2026-12-15T21:35:22Z (--release)
 Our changes to WordCraft: docs/oawriter.md in that repo
 License: MIT OR Apache-2.0 (licenses/)
 
 sha256:
 b72b6f9693579ebead427d3cea9890500109462b579f0d526f31fecbc08c772f  wordcraft-web.js
-5e73724c921c3568114f837f58e74466b451826b95e86fd15ef80ac729d5d9f9  wordcraft-web_bg.wasm
+e5e18c06f96e6246b655dbc7e0fe781ae4a3e5d01a60c7b865a0665f4ad78206  wordcraft-web_bg.wasm

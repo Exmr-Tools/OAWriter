@@ -116,6 +116,33 @@ export function planInsert(blocks: PlanBlock[], caret: number, paragraphs: numbe
   return { newLineAfter: newLine ? at - 1 : null, at, replaceBlank: newLine || blank(at), caret: at + Math.max(paragraphs, 1) - 1 }
 }
 
+/**
+ * The paragraph whose list an insert landing in front of paragraph `at` continues, when WordCraft
+ * can't tell on its own: the nearest paragraph above with text is an unnumbered part of a form
+ * paragraph (7.23.aia's own "1."–"4." items, 7.20.aia's statute quote, 7.30.05's (A)–(C)) whose form
+ * paragraph is in a list. Then it's that form paragraph's first numbered paragraph. Otherwise null,
+ * and WordCraft finds the list (an empty numbered landing line, the paragraph above, …). A form
+ * paragraph is the paragraphs from its FP_ bookmark's start to its end.
+ */
+export function listAnchor(blocks: NumBlock[], at: number): number | null {
+  const bookmarks = (b: NumBlock | undefined, type: string) =>
+    (b?.objects ?? []).flatMap((o) => (o.type === type && o.name?.startsWith('FP_') ? [o.name] : []))
+  let j = at - 1
+  while (j >= 0 && blocks[j].type !== 'table' && (blocks[j].text ?? '') === '') j--
+  if (j < 0 || blocks[j].type === 'table' || blocks[j].list) return null
+  // The form paragraph around j: the nearest FP_ bookmark starting at or above it that ends at or below it.
+  for (let k = j; k >= 0; k--) {
+    for (const name of bookmarks(blocks[k], 'bookmarkStart')) {
+      let end = k
+      while (end < blocks.length && !bookmarks(blocks[end], 'bookmarkEnd').includes(name)) end++
+      if (end < j) continue
+      for (let i = k; i <= j; i++) if (blocks[i].list) return i
+      return null
+    }
+  }
+  return null
+}
+
 export interface Fillin {
   prompt: string
   /** The field's default result, e.g. "[ 1 ]". */
@@ -328,6 +355,7 @@ export function mountDocEditor(container: HTMLElement, opts: DocEditorOptions): 
     const built = build(taken)
     if (!built || built.paragraphs === 0) return null
     const plan = planInsert(blocks, sel.focus.path[0] ?? 0, built.paragraphs)
+    const listOf = listAnchor(blocks, plan.at)
     // WordCraft (Patent examiner numbering on) works out the list it goes into: its body paragraphs
     // continue it; quotes, centered lines, headings and sub-items don't.
     const continueList = bodyRuns(built.kinds ?? []).flatMap(([a, z]) => Array.from({ length: z - a }, (_, j) => a + j))
@@ -336,7 +364,13 @@ export function mountDocEditor(container: HTMLElement, opts: DocEditorOptions): 
     if (plan.newLineAfter !== null) commands.push(caretAt(plan.newLineAfter, END), ['text.newParagraph'])
     commands.push(caretAt(plan.at), [
       'oa.insertDocx',
-      { data: toBase64(built.bytes), name: `oawriter-insert-${++insertCount}.docx`, continueList, replaceBlank: plan.replaceBlank },
+      {
+        data: toBase64(built.bytes),
+        name: `oawriter-insert-${++insertCount}.docx`,
+        continueList,
+        replaceBlank: plan.replaceBlank,
+        ...(listOf !== null ? { listOf } : {}),
+      },
     ])
     // Ready to type at the end of what went in (Enter starts the next paragraph, numbered in a list).
     commands.push(caretAt(plan.caret, END))

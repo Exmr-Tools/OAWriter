@@ -378,6 +378,20 @@ test('7.21.aia after 7.20.aia: both numbered, 12 pt after the quote, no empty nu
   expect(quote?.props?.spaceAfter).toBe(12)
 })
 
+test('7.21.aia after 7.23.aia continues the count past 7.23.aia’s own unnumbered "1."–"4." items', async ({ page }) => {
+  const frame = await openApp(page)
+  await focusAt(page, frame, 0, 0)
+  await type(page, '1. One')
+  await enter(page)
+  await insertFp(page, '7.23.aia', '07-23-aia')
+  await insertFp(page, '7.21.aia', '07-21-aia')
+  const shown = await numbered(frame)
+  expect(shown[1]).toMatch(/^2 The factual inquiries/)
+  expect(shown.slice(2, 6).map((l) => l.slice(0, 4))).toEqual([' 1. ', ' 2. ', ' 3. ', ' 4. '])
+  expect(shown.at(-1)).toMatch(/^3 Claim \[ 1 \] is\/are rejected under 35 U\.S\.C\. 103/)
+  expect(shown).toHaveLength(7)
+})
+
 test('a form paragraph inserted on a plain line is not numbered', async ({ page }) => {
   const frame = await openApp(page)
   await focusAt(page, frame, 0, 0)

@@ -225,7 +225,10 @@ With **Patent examiner numbering** on (File › Options › Proofing › AutoCor
 As You Type; OAWriter turns it on), an insert into a numbered list continues it.
 
 - **Which list:** WordCraft finds it itself. The caret's line if it's an empty numbered line, else the
-  nearest paragraph above with text, looking past empty lines and headings.
+  nearest paragraph above with text, looking past empty lines, headings and unnumbered indented
+  paragraphs (quotes). When that paragraph is an unnumbered part of a form paragraph in a list (inside
+  its `FP_` bookmark: 7.23.aia's own "1."–"4." items), OAWriter passes **`listOf`**: the index of that
+  form paragraph's numbered paragraph (`listAnchor` in `docEditor.ts`).
 - **`continueList`:** the indexes (from 0, in insert order) of the paragraphs that should be numbered.
   OAWriter passes its **body text** paragraphs (`kinds` from `fragmentBody`, `bodyRuns` in
   `numbering.ts`). Headings, quotes, centered lines and sub-items with their own label ("(A)", "1.",
