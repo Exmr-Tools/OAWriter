@@ -1,0 +1,14 @@
+// How an office action opens, as the new-document templates have it (scripts/make-new-documents.mjs):
+//   DETAILED ACTION
+//   Notice of Pre-AIA or AIA Status
+//   1. 7.03.aia (or 7.03.fti)
+// A prerequisite 7.03.aia / 7.03.fti goes there, under STATUS_SECTION (anchors.ts), not at the caret.
+
+export const DETAILED_ACTION = 'DETAILED ACTION'
+export const STATUS_HEADING = 'Notice of Pre-AIA or AIA Status'
+
+/** The anchor for the status section's form paragraphs: under the status heading, under DETAILED ACTION. */
+export const STATUS_SECTION = [DETAILED_ACTION, STATUS_HEADING]
+
+/** The form paragraphs that go in the status section rather than at the caret. */
+export const isStatusFp = (id: string) => /^7\.03\.(aia|fti)$/i.test(id)

@@ -3,6 +3,7 @@ import {
   compareIds,
   fallbackPrompt,
   normalizeId,
+  optionGroups,
   parseFormParagraphPage,
   promptsFromNotes,
   runsText,
@@ -77,6 +78,16 @@ const FOLLOWS = `
   <li class="nobull">2. This form paragraph must follow form paragraph <b><a href="#fp7.81">7.81</a></b>.</li>
   </ul>`
 
+const CONDITIONAL = `
+  <a name="fp7.21.aia"></a>
+  <h1 class="page-title">7.21.aia  Rejection, 35 U.S.C. 103</h1>
+  <p>Text.</p>
+  <h3>Examiner Note:</h3>  <ul style="list-style-type: none;">
+  <li class="nobull">1. This form paragraph should only be used in an application filed on or after March 16, 2013. This form paragraph must be preceded by form paragraph <b><a href="#fp7.03.aia">7.03.aia</a></b>.</li>
+  <li class="nobull">2. This form paragraph must be preceded by either form paragraph <b><a href="#fp7.20.aia">7.20.aia</a></b> or form paragraph <b><a href="#fp7.103">7.103</a></b>.</li>
+  <li class="nobull">7. For applications claiming priority to, or the benefit of, an application filed before March 16, 2013, this form paragraph must be preceded by form paragraph <b><a href="#fp7.06">7.06</a></b>.</li>
+  </ul>`
+
 describe('parseFormParagraphPage', () => {
   const { paragraphs, excluded } = parseFormParagraphPage(page(FP_7_15_AIA, FP_2_05, FP_QUOTE, RESERVED, LEADING_ZERO))
   const get = (id: string) => paragraphs.find((p) => p.id === id)!
@@ -127,6 +138,19 @@ describe('parseFormParagraphPage', () => {
     expect(prereqs('14.26')).toEqual([{ ids: ['14.24', '14.25'], alternatives: true }])
     // "Must follow" is a prerequisite.
     expect(prereqs('7.82')).toEqual([{ ids: ['7.81'], alternatives: false }])
+  })
+
+  it('keeps a note\'s condition ("For applications claiming priority …")', () => {
+    const { paragraphs: ps } = parseFormParagraphPage(page(CONDITIONAL))
+    expect(ps[0].prerequisites).toEqual([
+      expect.objectContaining({ options: [['7.03.aia']], alternatives: false }),
+      expect.objectContaining({ options: [['7.20.aia'], ['7.103']], alternatives: true }),
+      expect.objectContaining({
+        options: [['7.06']],
+        when: 'For applications claiming priority to, or the benefit of, an application filed before March 16, 2013',
+      }),
+    ])
+    expect(ps[0].prerequisites[0].when).toBeUndefined()
   })
 
   it('repairs a bracket split across tags ([2</b>])', () => {
@@ -218,5 +242,25 @@ describe('bookmarkName', () => {
     expect(bookmarkName('7.30.01')).toBe('FP_07_30_01')
     expect(bookmarkName('7.15.aia')).toBe('FP_07_15_AIA')
     expect(bookmarkName('18.07.03a')).toBe('FP_18_07_03A')
+  })
+})
+
+describe('optionGroups', () => {
+  const g = (clause: string) => optionGroups(clause, [...clause.matchAll(/\d+\.\d+(?:\.[\w]+)*/g)].map((m) => m[0]))
+  it('reads choices, sets and groups from "must be preceded by …"', () => {
+    expect(g(' form paragraph 7.03.aia.')).toEqual([[['7.03.aia']]])
+    expect(g(' either form paragraph 7.20.aia or form paragraph 7.103.')).toEqual([[['7.20.aia'], ['7.103']]])
+    expect(g(' either by form paragraphs 7.07.aia and 7.08.aia or by form paragraph 7.103.')).toEqual([
+      [['7.07.aia', '7.08.aia'], ['7.103']],
+    ])
+    expect(g(' form paragraph 14.24 or 14.25 AND form paragraph 14.26.')).toEqual([[['14.24'], ['14.25']], [['14.26']]])
+    expect(g(' form paragraphs 14.16.02, 14.16.03 or 14.16.04.fti.')).toEqual([[['14.16.02'], ['14.16.03'], ['14.16.04.fti']]])
+    expect(g(' form paragraphs 13.02 and 13.02.01.')).toEqual([[['13.02', '13.02.01']]])
+    // "or" binds tighter than "and" between single form paragraphs.
+    expect(g(' 7.30.03.h, 7.30.03, and 7.30.05, and then 7.30.02 or 7.103 and 7.34.01.')).toEqual([
+      [['7.30.03.h', '7.30.03', '7.30.05']],
+      [['7.30.02'], ['7.103']],
+      [['7.34.01']],
+    ])
   })
 })

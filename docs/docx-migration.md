@@ -230,11 +230,11 @@ Every difference from vanilla WordCraft, and why, is listed in [wordcraft-change
   - centered lines double-spaced;
   - each bracket as a bold `FILLIN "<prompt>" \d "[ n ]"` field (straight quotes in a prompt become curly ones so they don't end the field code);
   - italic, underline and superscript runs kept.
-- **Headings** (from the prerequisite dialog): centered, bold italic, double-spaced, kept with the next line, in a `HEADING_<WORDS>_` bookmark (40 characters at most, as Word allows).
+- **Headings** (the panel's Insert heading): centered, bold italic, double-spaced, kept with the next line, in a `HEADING_<WORDS>_` bookmark (40 characters at most, as Word allows).
 - **Where it goes:** on an empty line, there (you stay on the empty line for the next insert); in a line with text, after that paragraph.
 - **Numbering:** on an empty numbered line, the form paragraph's first paragraph takes the number; its other paragraphs don't. On a plain line it's unnumbered. (Replaced in Phase D: inserted into a list, every body paragraph is numbered.)
-- **Prerequisites:** found by bookmark name. "7.03" matches `FP_07_03`, `FP_07_03_AIA`, `FP_07_03_FTI` and their `_2`… copies. Headings are found by paragraph text. **Insert all** puts the heading, the missing form paragraphs and the chosen one in one insert.
-- **Afterwards:** the first fill-in of what was inserted is selected, so you can type straight away. Typed text is plain, not bold like the `[ n ]` placeholder. With nothing to fill in, the caret goes to the line below the insert: an empty line there is used, otherwise a new body line is added before the text that follows. In a list (the insert numbered, or continuing the list above) that line is numbered too; otherwise it isn't.
+- **Prerequisites:** none. Insert puts in the form paragraph or heading clicked, and only it, at the caret (2026-12-15). The prerequisite check and its dialog (which found form paragraphs by bookmark name and offered **Insert all**) are parked in `docs/parked/fp-prerequisites/`.
+- **Afterwards:** the first fill-in of what was inserted is selected, so you can type straight away. Typed text is plain, not bold like the `[ n ]` placeholder. With nothing to fill in, the caret goes to the end of the insert; Enter starts the next paragraph (numbered in a list). An insert on an empty line takes its place, so no empty (numbered) line is left behind (2026-12-15; before, the caret went to a new numbered line below, left hanging when nothing was typed there).
 - **The line after the insert keeps its formatting.** WordCraft's paste gives it the formatting of the fragment's final empty paragraph (an empty numbered line lost its number; a following paragraph its spacing), so OAWriter notes it before the paste and puts it back.
 
 ### How it's wired
@@ -243,7 +243,7 @@ Every difference from vanilla WordCraft, and why, is listed in [wordcraft-change
 - **`docEditor.insertDocx`** opens that .docx as a second WordCraft document, selects its paragraphs, runs `edit.copy`, switches back, pastes, and closes it. Fields and bookmarks survive, it takes about 0.15 s, and **Undo removes it** in one Cmd/Ctrl+Z (since Phase D; it's several WordCraft steps: the paste, then the first paragraph's formatting, which the paste takes from the line it lands on and is reapplied, then any numbering). WordCraft keeps this copy internally: **your system clipboard is not touched**.
 - **Numbered lines** are detected with `list.get`, which also sees numbering that comes from a style (OANumbered). (Phase D: see there.)
 - **F9 / Shift+F9:** `oa-host.js` catches them in the editor (instead of WordCraft's Update Field) and posts `oa:f9`; F9 in OAWriter's own UI does the same. `nextFillin` walks `fields.next` / `fields.previous`, skips non-FILLIN fields and wraps once, then tells `oa-host.js` a fill-in is selected. The next printable key unbolds the selection and inserts the key (keys typed meanwhile are queued in order); a click or any other key cancels this. Undo takes the typed text first, then the unbolding.
-- **Panel:** `FpInserter` is async (`snapshot()`, `insert(items)`); the Insert button shows "Inserting…" while busy, and the panel counts finished inserts in `data-inserts` (used by tests).
+- **Panel:** `FpInserter` is async (`insert(item)`: one form paragraph or heading); the Insert button shows "Inserting…" while busy, and the panel counts finished inserts in `data-inserts` (used by tests).
 
 ### Known gaps
 
@@ -272,7 +272,7 @@ The e2e tests drive WordCraft through `window.wordcraft` in the iframe (`e2e/hel
 8. Copying a numbered paragraph and pasting it pastes once and keeps the numbering.
 9. Inserting 7.15.aia saves the `FP_07_15_AIA` bookmark, 4 FILLIN fields with the note prompts and bold `[ n ]`, double spacing and the first-line indent; fill-in 1 is selected; only the office action stays open; zero external requests.
 10. Typing replaces the selected fill-in with plain (not bold) text; F9 moves to fill-in 2 and Shift+F9 back (wrapping).
-11. The prerequisite dialog's **Insert all** adds 7.03.aia, 7.06 and 7.15.aia in order, and one Undo removes them.
+11. Insert puts in only the form paragraph clicked (7.21.aia: no 7.03.aia or 7.20.aia, no dialog), and one Undo removes it. (Until 2026-12-15: the prerequisite dialog's **Insert all**; parked.)
 12. Inserting the same form paragraph twice gives `FP_07_03_AIA` and `FP_07_03_AIA_2`.
 13. On an empty line numbered by its style (OANumbered), the inserted form paragraph keeps the numbering.
 14. Typing "1. " starts an OA-layout list (the "1. " is removed); Enter on an empty item ends the list; "3. " after a plain paragraph continues at 3.
@@ -289,7 +289,7 @@ The e2e tests drive WordCraft through `window.wordcraft` in the iframe (`e2e/hel
 25. Cmd/Ctrl+Z on OAWriter's own buttons is cancelled; in a text field (the search box) the browser's own undo still works.
 26. 7.30.05 inserted into a list: its (A)–(C) paragraphs stay unnumbered and the count continues after them; one Cmd/Ctrl+Z removes the whole insert, and Shift+Cmd/Ctrl+Z puts it back; so do the ribbon's Undo and Redo.
 27. After typing in an inserted form paragraph, undo (key or ribbon) takes back the typing, then the whole insert at once.
-28. With nothing to fill in (7.30.05) on an empty numbered line, the caret goes to the line below, which continues the list.
+28. With nothing to fill in (7.30.05) on an empty numbered line, the insert takes the line's place and the caret ends at its end; Enter continues the list.
 29. With nothing to fill in, inserted before a following paragraph: the caret goes to a new plain body line, and the following paragraph keeps its formatting.
 
 Tests use synthetic values only (`17/123,456`, art unit `1234`). Real office actions live in `reference-docs/`, which is gitignored.

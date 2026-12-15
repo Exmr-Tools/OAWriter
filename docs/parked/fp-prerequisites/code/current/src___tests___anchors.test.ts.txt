@@ -1,0 +1,91 @@
+import { findHeading, resolveUnder } from '@/editor/anchors'
+import { isBookmarkOf } from '@/editor/fpDocx'
+import { isStatusFp, STATUS_SECTION } from '@/editor/statusSection'
+import { planPieces } from '@/editor/docEditor'
+
+const b = (text: string, ...bookmarks: string[]) => ({ text, bookmarks })
+const table = { type: 'table', bookmarks: [] as string[] }
+const DA = 'HEADING_DETAILED_ACTION_'
+const STATUS = 'HEADING_NOTICE_OF_PRE_AIA_OR_AIA_STATUS_' // 40 characters: Word's limit
+const STATUS_TEXT = 'Notice of Pre-AIA or AIA Status'
+
+describe('isBookmarkOf', () => {
+  it('matches the name and its "_2" copies, cut to fit 40 characters, and nothing else', () => {
+    expect(isBookmarkOf(DA, DA)).toBe(true)
+    expect(isBookmarkOf('HEADING_DETAILED_ACTION__2', DA)).toBe(true)
+    expect(isBookmarkOf('HEADING_NOTICE_OF_PRE_AIA_OR_AIA_STATU_2', STATUS)).toBe(true)
+    expect(isBookmarkOf('HEADING_NOTICE_OF_PRE_AIA_OR_AIA_STAT_12', STATUS)).toBe(true)
+    expect(isBookmarkOf('HEADING_DETAILED_ACTION_CONTINUED_', DA)).toBe(false)
+    expect(isBookmarkOf('HEADING_DETAILED_ACTION_2_', DA)).toBe(false)
+  })
+})
+
+describe('findHeading', () => {
+  it('finds a typed heading by its text: case, spaces, a non-breaking space and a trailing colon aside', () => {
+    expect(findHeading([b('Intro'), b('  Detailed   action: ')], 'DETAILED ACTION')).toBe(1)
+  })
+
+  it('finds a heading by its bookmark when its text was edited, a "_2" copy too', () => {
+    expect(findHeading([b('Notice of AIA status (updated)', STATUS)], STATUS_TEXT)).toBe(0)
+    expect(findHeading([b('x'), b('Status notice', 'HEADING_NOTICE_OF_PRE_AIA_OR_AIA_STATU_2')], STATUS_TEXT)).toBe(1)
+  })
+
+  it('ignores a bookmark left on an empty line, drifted into a form paragraph, or into long text', () => {
+    expect(findHeading([b('', STATUS)], STATUS_TEXT)).toBe(-1)
+    expect(findHeading([b('The present application, filed on or after…', STATUS, 'FP_07_03_AIA')], STATUS_TEXT)).toBe(-1)
+    expect(findHeading([b('word '.repeat(40), STATUS)], STATUS_TEXT)).toBe(-1)
+  })
+
+  it('does not take a heading that only starts the same way, and skips tables', () => {
+    expect(findHeading([b('Detailed Action Continued', 'HEADING_DETAILED_ACTION_CONTINUED_')], 'DETAILED ACTION')).toBe(-1)
+    expect(findHeading([{ ...table, text: 'DETAILED ACTION' }, b('DETAILED ACTION')], 'DETAILED ACTION')).toBe(1)
+  })
+
+  it('takes the first of two', () => {
+    expect(findHeading([b('DETAILED ACTION', DA), b('x'), b('DETAILED ACTION', 'HEADING_DETAILED_ACTION__2')], 'DETAILED ACTION')).toBe(0)
+  })
+})
+
+describe('resolveUnder (the status section)', () => {
+  const under = (...blocks: ReturnType<typeof b>[]) => resolveUnder(blocks, STATUS_SECTION)
+
+  it('goes right under the status heading, adding nothing', () => {
+    expect(under(b('DETAILED ACTION', DA), b(STATUS_TEXT, STATUS), b('Claim 1 is rejected.'))).toEqual({ before: 2, headings: [] })
+  })
+
+  it('uses a status heading wherever it is, so none is added twice', () => {
+    expect(under(b(STATUS_TEXT, STATUS), b('DETAILED ACTION', DA))).toEqual({ before: 1, headings: [] })
+  })
+
+  it('goes under DETAILED ACTION adding the status heading', () => {
+    expect(under(b('DETAILED ACTION', DA), b('Claim 1 is rejected.'))).toEqual({ before: 1, headings: [STATUS_TEXT] })
+  })
+
+  it('with neither, goes in front of the first paragraph that is not a table, adding both', () => {
+    expect(under(b('Claim 1 is rejected.'))).toEqual({ before: 0, headings: STATUS_SECTION })
+    expect(resolveUnder([table, b('Claim 1.')], STATUS_SECTION)).toEqual({ before: 1, headings: STATUS_SECTION })
+    expect(resolveUnder([], STATUS_SECTION)).toEqual({ before: 0, headings: STATUS_SECTION })
+  })
+
+  it('under a heading that is the last paragraph: a new last line', () => {
+    const blocks = [b('One'), b(STATUS_TEXT, STATUS)]
+    const { before } = resolveUnder(blocks, STATUS_SECTION)
+    expect(before).toBe(2)
+    expect(planPieces(blocks, 0, [{ paragraphs: 1, at: { before } }]).steps).toEqual([{ piece: 0, newLineAfter: 1, at: 2, replaceBlank: true }])
+  })
+
+  it('under a heading followed by a table: a new line in front of the table', () => {
+    const blocks = [b(STATUS_TEXT, STATUS), table]
+    expect(planPieces(blocks, 0, [{ paragraphs: 1, at: { before: resolveUnder(blocks, STATUS_SECTION).before } }]).steps[0].newLineAfter).toBe(0)
+  })
+
+  it('refuses to go in front of a table at the very start', () => {
+    expect(() => planPieces([table], 0, [{ paragraphs: 1, at: { before: 0 } }])).toThrow(/table/)
+  })
+})
+
+describe('isStatusFp', () => {
+  it('is 7.03.aia and 7.03.fti only', () => {
+    expect(['7.03.aia', '7.03.fti', '7.03', '7.03.01', '7.06'].map(isStatusFp)).toEqual([true, true, false, false, false])
+  })
+})

@@ -1,0 +1,58 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>fp_alternative_choice_designs</title>
+<style>:root{--surface-2:#fff;--border:rgba(0,0,0,.12);--border-strong:rgba(0,0,0,.25);--text-primary:#1a1a1a;--text-secondary:#666;--bg-warning:#fdf3d7;--text-warning:#8a5a00;--bg-neutral:#f1efe8;--bg-accent:#e6f1fb;--text-accent:#185fa5;--radius:8px;--font-sans:system-ui,sans-serif}
+body{font-family:system-ui,sans-serif;max-width:720px;margin:2rem auto;padding:0 1rem;color:#1a1a1a}.sr-only{position:absolute;left:-9999px}</style>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@latest/dist/tabler-icons.min.css"></head><body>
+<h2 class="sr-only">Four mockups of how an examiner could choose between alternative prerequisite form paragraphs, such as 7.20.aia or 7.103, when inserting 7.21.aia.</h2>
+<style>
+.g{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:.5rem 0}
+.c{background:var(--surface-2);border:.5px solid var(--border);border-radius:12px;padding:12px 14px;font-size:13px;line-height:1.5}
+.h{display:flex;align-items:center;gap:8px;font-weight:500;font-size:14px;margin-bottom:2px}
+.s{color:var(--text-secondary);font-size:12px;margin-bottom:10px}
+.m{background:var(--bg-neutral);border-radius:var(--radius);padding:10px}
+.b{display:inline-block;border:.5px solid var(--border-strong);border-radius:var(--radius);padding:2px 8px;font-size:12px}
+.on{background:var(--bg-accent);color:var(--text-accent);border-color:var(--border-accent)}
+.p{background:var(--fill-primary);color:var(--on-primary);border-radius:var(--radius);padding:5px 8px;text-align:center;font-size:12px;margin-top:8px}
+.t{color:var(--text-muted);font-size:12px}
+.tag{font-size:11px;background:var(--bg-accent);color:var(--text-accent);border-radius:var(--radius);padding:1px 6px;margin-left:auto;font-weight:400}
+</style>
+<div class="g">
+ <div class="c">
+  <div class="h"><i class="ti ti-list-check" aria-hidden="true"></i>A. Radio list in the dialog<span class="tag">built now</span></div>
+  <div class="s">Every choice spelled out; one click to change.</div>
+  <div class="m">
+   <div class="t">One of:</div>
+   <div>◉ ¶ 7.20.aia — Statutory basis, 103</div>
+   <div>○ ¶ 7.103 — Statute cited before</div>
+   <div class="t" style="margin-top:6px">☐ Only if pre-AIA priority: ¶ 7.06</div>
+   <div class="p">Insert all + ¶ 7.21.aia</div>
+  </div>
+ </div>
+ <div class="c">
+  <div class="h"><i class="ti ti-toggle-left" aria-hidden="true"></i>B. Compact chips</div>
+  <div class="s">Same dialog, a third the height; titles on hover.</div>
+  <div class="m">
+   <div>¶ 7.21.aia needs:</div>
+   <div style="margin-top:6px"><span class="b on">7.20.aia</span> <span class="b">7.103</span></div>
+   <div style="margin-top:6px"><span class="b">+ 7.06</span> <span class="t">pre-AIA priority</span></div>
+   <div class="p">Insert 2</div>
+  </div>
+ </div>
+ <div class="c">
+  <div class="h"><i class="ti ti-bolt" aria-hidden="true"></i>C. No dialog, swap after</div>
+  <div class="s">Inserts at once with the default; a quiet bar offers the swap.</div>
+  <div class="m">
+   <div style="font-family:var(--font-voice)">2. The following is a quotation of 35 U.S.C. 103…</div>
+   <div style="font-family:var(--font-voice)">3. Claim [1] is/are rejected under 35 U.S.C. 103…</div>
+   <div style="margin-top:8px;border-top:.5px solid var(--border);padding-top:6px">Added ¶ 7.20.aia · <span style="color:var(--text-accent)">Use 7.103 instead</span> · <span style="color:var(--text-accent)">Add 7.06</span></div>
+  </div>
+ </div>
+ <div class="c">
+  <div class="h"><i class="ti ti-history" aria-hidden="true"></i>D. Remember the pick</div>
+  <div class="s">Any design above, with the last choice made the default.</div>
+  <div class="m">
+   <div>◉ ¶ 7.103 <span class="t">last used</span></div>
+   <div>○ ¶ 7.20.aia</div>
+   <div class="t" style="margin-top:6px">Per examiner, kept in the browser. Could also use clues, e.g. a final action favors 7.20.aia.</div>
+  </div>
+ </div>
+</div></body></html>

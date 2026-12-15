@@ -86,12 +86,17 @@ function runsXml(runs: FpRun[], prompts: Map<number, string>): string {
     .join('')
 }
 
-/** Paragraph properties OACS gives each kind of block. */
+/**
+ * Paragraph properties OACS gives each kind of block. A quote is single-spaced with 12 pt after
+ * each paragraph: double-spaced body text has a line's gap below it, so without the 12 pt the
+ * next paragraph (another quote part, or the next form paragraph) would sit right against the
+ * quote (the user's choice, 2026-12-15: every quote paragraph, so (a)(1) and (a)(2) stand apart).
+ */
 export function blockPPr(block: Pick<FpBlock, 'kind' | 'indentPt'>): string {
   const extra = Math.round((block.indentPt ?? 0) * TWIPS_PER_PT)
   switch (block.kind) {
     case 'quote':
-      return `<w:spacing w:line="240" w:lineRule="auto"/><w:ind w:left="${720 + extra}" w:right="720"/>`
+      return `<w:spacing w:after="240" w:line="240" w:lineRule="auto"/><w:ind w:left="${720 + extra}" w:right="720"/>`
     case 'center':
       return '<w:spacing w:line="480" w:lineRule="auto"/><w:jc w:val="center"/>'
     default:
@@ -107,7 +112,7 @@ export function blockParaProps(kind: FpBlock['kind'] | 'heading', indentPt = 0):
   const base = { style: 'Normal', numbering: { num: 0, level: 0 }, spaceBefore: 0, spaceAfter: 0 }
   switch (kind) {
     case 'quote':
-      return { ...base, align: 'left', indentLeft: 36 + indentPt, indentRight: 36, indentFirst: 0, lineSpacing: { rule: 'multiple', value: 1 } }
+      return { ...base, spaceAfter: 12, align: 'left', indentLeft: 36 + indentPt, indentRight: 36, indentFirst: 0, lineSpacing: { rule: 'multiple', value: 1 } }
     case 'center':
       return { ...base, align: 'center', indentLeft: 0, indentRight: 0, indentFirst: 0, lineSpacing: { rule: 'multiple', value: 2 } }
     case 'heading':

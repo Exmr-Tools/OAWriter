@@ -93,7 +93,6 @@ test('while a rejection is written, the Outline lists its claims and flags one d
   await page.getByLabel('Search form paragraphs').fill('7.21.aia')
   await page.getByText('(07-21-aia)', { exact: true }).first().click()
   await page.getByRole('button', { name: /^Insert \d/ }).click()
-  await page.getByRole('button', { name: /only$/ }).click()
   await expect(page.getByTestId('fp-panel')).toHaveAttribute('data-inserts', '1', { timeout: ci(20_000) })
   const statement = await blockIndex(frame, 'Claim [ 1 ] is/are rejected under 35 U.S.C. 103 as being unpatentable over [ 2 ].')
 

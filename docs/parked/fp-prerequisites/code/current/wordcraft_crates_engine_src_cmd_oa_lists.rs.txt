@@ -1,0 +1,268 @@
+//! List commands for OAWriter (not in upstream WordCraft; see `cmd/oa.rs`):
+//!
+//! - **The Numbering button** ("1. 2. 3.") with Patent examiner numbering on: the paragraphs join
+//!   the OA list, continuing the nearest OA item above (past headings); headings aren't numbered.
+//! - **`oa.continueNumbering`**: Word's Continue Numbering. The caret's item and the ones after it
+//!   in its list go back into the list above (undoing a Restart at 1).
+//! - **`oa.setNumberingValue`**: Word's Set Numbering Value: start a new list at a value, or
+//!   continue the list above. A value the list above would give next merges into it.
+//! - **Inserts into a list** (`oa.insertDocx`'s `continueList` and `caretBelow`): the list an
+//!   insert continues, and joining its paragraphs to it.
+
+use serde_json::{Value, json};
+use wordcraft_doc::numbering::Numbering;
+use wordcraft_doc::props::NumRef;
+use wordcraft_doc::section::NumFormat;
+use wordcraft_doc::{ListKind, ParaProps, Paragraph, Path, Pos, StoryRef};
+
+use super::numbering::{is_heading, is_oa, join, numbers, oa_list, visible};
+use crate::cmd::sel_result;
+use crate::{CmdError, CmdResult, Session, p};
+
+/// A paragraph's list: its own `numbering`, else its style's.
+fn list_of(s: &Session, para: &Paragraph) -> Option<NumRef> {
+    s.doc.styles.resolve_para(&para.props).numbering.filter(|n| n.num != 0)
+}
+
+/// Whether the paragraph is numbered by its style only (no `numbering` of its own).
+fn by_style(s: &Session, para: &Paragraph) -> bool {
+    let bare = ParaProps { numbering: None, ..para.props.clone() };
+    s.doc.styles.resolve_para(&bare).numbering.is_some_and(|n| n.num != 0)
+}
+
+/// A list that counts (1, a, i…), not bullets.
+fn counting(numbering: &Numbering, n: NumRef) -> bool {
+    numbering.level(n.num, n.level).is_some_and(|l| !matches!(l.format, NumFormat::Bullet | NumFormat::None))
+}
+
+/// "No list", keeping out a style's numbering.
+fn unnumber(s: &mut Session, path: &Path) -> Result<(), CmdError> {
+    let style = s.doc.para(StoryRef::Body, path).is_some_and(|p| by_style(s, p));
+    let p = s.doc.para_mut(StoryRef::Body, path)?;
+    p.props.numbering = style.then_some(NumRef { num: 0, level: 0 });
+    p.touch();
+    Ok(())
+}
+
+/// The Numbering button's hook (`para::lists::list`, unless it's "None"): with Patent examiner
+/// numbering on, "1. 2. 3." in the body puts the selected paragraphs in the OA list, continuing the
+/// nearest OA item above (looking past headings and other paragraphs). Each keeps its level;
+/// headings aren't numbered. `None`: WordCraft's own (other kinds, option off, outside the body,
+/// or every selected paragraph numbered already, which the button turns off).
+pub fn numbering_button(s: &mut Session, kind: ListKind) -> Result<Option<Value>, CmdError> {
+    if !s.prefs.autocorrect.examiner_numbering || kind != ListKind::Numbered || s.sel.ordered().0.story != StoryRef::Body {
+        return Ok(None);
+    }
+    let paths = crate::cmd::selected_paths(s);
+    let Some(first) = paths.first().cloned() else { return Ok(None) };
+    if paths.iter().all(|p| s.doc.para(StoryRef::Body, p).and_then(|x| list_of(s, x)).is_some()) {
+        return Ok(None);
+    }
+    let all = numbers(s, None);
+    let here = all.iter().position(|(p, _)| *p == first).unwrap_or(0);
+    let above = all[..here].iter().rev().find_map(|(_, x)| x.filter(|(r, _)| is_oa(&s.doc.numbering, r.num)).map(|(r, _)| r.num));
+    let num = match above {
+        Some(n) => n,
+        None => oa_list(s)?,
+    };
+    for path in paths {
+        let Some(para) = s.doc.para(StoryRef::Body, &path) else { continue };
+        if is_heading(s, para) {
+            unnumber(s, &path)?;
+            continue;
+        }
+        let level = list_of(s, para).map_or(0, |n| n.level);
+        let p = s.doc.para_mut(StoryRef::Body, &path)?;
+        join(&mut p.props, NumRef { num, level });
+        p.touch();
+    }
+    Ok(Some(sel_result(s)?))
+}
+
+/// Whether the caret is in a counting list (1, a, i…): the right-click menu's list items.
+pub fn in_counting_list(s: &Session) -> bool {
+    s.doc.para_at(&s.sel.focus).and_then(|p| list_of(s, p)).is_some_and(|n| counting(&s.doc.numbering, n))
+}
+
+/// The number the caret's list item shows (in the body): Set Numbering Value starts with it.
+pub fn shown_here(s: &Session) -> Option<u32> {
+    let f = &s.sel.focus;
+    if f.story != StoryRef::Body || !in_counting_list(s) {
+        return None;
+    }
+    numbers(s, None).into_iter().find(|(p, _)| *p == f.path).and_then(|(_, x)| x).map(|(_, v)| v)
+}
+
+/// Lists `a` and `b` are the same list or one restarted from the other (the same definition, or
+/// the same first level).
+fn compatible(numbering: &Numbering, a: u32, b: u32) -> bool {
+    let (Some(x), Some(y)) = (numbering.num(a), numbering.num(b)) else { return false };
+    let first = |n: u32| numbering.level(n, 0).map(|l| (l.format, l.text.clone()));
+    x.abstract_id == y.abstract_id || first(a) == first(b)
+}
+
+/// The caret's list item: where it is, and its list.
+fn item_here(s: &Session) -> Result<(Pos, NumRef), CmdError> {
+    let f = s.sel.focus.clone();
+    let n = s.doc.para_at(&f).and_then(|p| list_of(s, p)).ok_or_else(|| CmdError::Failed("not in a numbered list".into()))?;
+    Ok((f, n))
+}
+
+/// The nearest other list above `f` that `n`'s list can continue.
+fn list_above(s: &Session, f: &Pos, n: NumRef) -> Option<u32> {
+    let paths = s.doc.para_paths(f.story);
+    let i = paths.iter().position(|p| *p == f.path)?;
+    paths[..i]
+        .iter()
+        .rev()
+        .filter_map(|p| s.doc.para(f.story, p).and_then(|x| list_of(s, x)))
+        .find(|m| m.num != n.num && compatible(&s.doc.numbering, m.num, n.num))
+        .map(|m| m.num)
+}
+
+/// The paragraph at `f` and the ones after it in list `from` move to list `to`, each at its level.
+fn move_items(s: &mut Session, f: &Pos, from: u32, to: u32) -> Result<(), CmdError> {
+    let paths: Vec<Path> = s.doc.para_paths(f.story).into_iter().filter(|p| *p >= f.path).collect();
+    for path in paths {
+        let Some(n) = s.doc.para(f.story, &path).and_then(|x| list_of(s, x)).filter(|n| n.num == from) else { continue };
+        let p = s.doc.para_mut(f.story, &path)?;
+        p.props.numbering = Some(NumRef { num: to, level: n.level });
+        p.touch();
+    }
+    Ok(())
+}
+
+/// `oa.continueNumbering`: Word's Continue Numbering. The caret's item, and the items after it in
+/// its list, go into the nearest list above in the same format (past headings and other
+/// paragraphs), so they continue its count: what Restart at 1 split off joins back.
+pub fn continue_numbering(s: &mut Session, _: &Value) -> CmdResult {
+    let (f, n) = item_here(s)?;
+    let to = list_above(s, &f, n).ok_or_else(|| CmdError::Failed("there's no list above to continue".into()))?;
+    move_items(s, &f, n.num, to)?;
+    sel_result(s)
+}
+
+/// `oa.setNumberingValue { value, continue? }`: Word's Set Numbering Value. `continue`: Continue
+/// from previous list (Continue Numbering). Else Start new list at `value` (`para.setNumberingValue`),
+/// except that with Patent examiner numbering on, a value the list above would give this item next
+/// continues that list instead: "restart at 5" after an item 4 joins the two lists again.
+pub fn set_numbering_value(s: &mut Session, v: &Value) -> CmdResult {
+    if p::bool(v, "continue") == Some(true) {
+        return continue_numbering(s, v);
+    }
+    let value = p::u64(v, "value").unwrap_or(1).min(100_000) as u32;
+    let (f, n) = item_here(s)?;
+    if s.prefs.autocorrect.examiner_numbering
+        && f.story == StoryRef::Body
+        && let Some(to) = list_above(s, &f, n)
+    {
+        let would = numbers(s, Some((&f.path, NumRef { num: to, level: n.level }))).into_iter().find(|(p, _)| *p == f.path).and_then(|(_, x)| x);
+        if would.map(|(_, v)| v) == Some(value) {
+            move_items(s, &f, n.num, to)?;
+            return sel_result(s);
+        }
+    }
+    // Part of this command's undo step.
+    s.join_next_undo();
+    s.run("para.setNumberingValue", &json!({ "value": value }))?;
+    sel_result(s)
+}
+
+/// A paragraph with nothing visible in it (bookmarks don't count).
+fn blank(para: &Paragraph) -> bool {
+    visible(para, para.len()).is_some_and(|(t, _)| t.is_empty())
+}
+
+/// A list a paragraph can join: a list instance and level, or a numbered paragraph style.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ListTarget {
+    Num(NumRef),
+    Style(String),
+}
+
+/// The counting list paragraph `para` is in, as a target to join.
+fn target_of(s: &Session, para: &Paragraph) -> Option<ListTarget> {
+    let n = list_of(s, para).filter(|n| counting(&s.doc.numbering, *n))?;
+    if by_style(s, para) && para.props.numbering.is_none_or(|x| x.num == 0) {
+        let style = s.doc.styles.resolve_para(&para.props).style;
+        return Some(ListTarget::Style(style));
+    }
+    Some(ListTarget::Num(n))
+}
+
+/// The list an insert in front of body paragraph `landing` continues: `landing`'s own (an empty
+/// numbered line), else that of the nearest body paragraph above with text, looking past headings
+/// and empty lines (not past a table). With no such paragraph above (an insert at the top, under
+/// the first headings), that of the nearest one below, from `landing` on, so the insert becomes
+/// item 1 of the list the document already has. `None` outside a counting list, or with the option
+/// off.
+///
+/// `below_first` (an insert anchored under a heading the host found, which may be one typed as
+/// plain text): the list of the nearest body paragraph with text below, from `landing` on, past
+/// headings and empty lines; the usual search only when there's no such paragraph.
+pub fn list_for_insert(s: &Session, landing: usize, below_first: bool) -> Option<ListTarget> {
+    if !s.prefs.autocorrect.examiner_numbering {
+        return None;
+    }
+    if below_first {
+        for j in landing.. {
+            let Some(p) = s.doc.para(StoryRef::Body, &Path::top(j)) else { break };
+            if blank(p) || is_heading(s, p) {
+                continue;
+            }
+            return target_of(s, p);
+        }
+    }
+    if let Some(p) = s.doc.para(StoryRef::Body, &Path::top(landing)).filter(|p| blank(p))
+        && let Some(t) = target_of(s, p)
+    {
+        return Some(t);
+    }
+    for j in (0..landing).rev() {
+        let p = s.doc.para(StoryRef::Body, &Path::top(j))?;
+        if blank(p) || is_heading(s, p) {
+            continue;
+        }
+        return target_of(s, p);
+    }
+    for j in landing.. {
+        let p = s.doc.para(StoryRef::Body, &Path::top(j))?;
+        if blank(p) || is_heading(s, p) {
+            continue;
+        }
+        return target_of(s, p);
+    }
+    None
+}
+
+/// Put body paragraph `i` in `target`, laid out by the list (see [`join`]).
+pub fn join_target(s: &mut Session, i: usize, target: &ListTarget) -> Result<(), CmdError> {
+    let p = s.doc.para_mut(StoryRef::Body, &Path::top(i))?;
+    match target {
+        ListTarget::Num(n) => join(&mut p.props, *n),
+        ListTarget::Style(st) => {
+            join(&mut p.props, NumRef { num: 0, level: 0 });
+            p.props.numbering = None;
+            p.props.style = Some(st.clone());
+        }
+    }
+    p.touch();
+    Ok(())
+}
+
+/// Whether body paragraph `i` is in `target` already.
+pub fn in_target(s: &Session, i: usize, target: &ListTarget) -> bool {
+    let Some(p) = s.doc.para(StoryRef::Body, &Path::top(i)) else { return false };
+    match target {
+        ListTarget::Num(n) => list_of(s, p).is_some_and(|m| m.num == n.num),
+        ListTarget::Style(st) => p.props.style.as_deref() == Some(st.as_str()),
+    }
+}
+
+/// Whether body paragraph `i` shows nothing (bookmarks aside).
+pub fn blank_at(s: &Session, i: usize) -> bool {
+    s.doc.para(StoryRef::Body, &Path::top(i)).is_some_and(blank)
+}
+
+#[cfg(test)]
+mod tests;
