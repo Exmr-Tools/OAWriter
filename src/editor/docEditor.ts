@@ -7,6 +7,7 @@
 //   opens what we post as wordcraft:open. Saves come back as bytes instead of browser downloads.
 // - window.wordcraft in the iframe: execute(command, params) runs any WordCraft command.
 import type { HeaderProps } from './docProps'
+import { blockParaProps } from './fpDocx'
 import { bodyRuns, type NumBlock } from './numbering'
 import { outlineParagraphs, type OutlineParagraph } from './outline'
 
@@ -24,8 +25,8 @@ export interface DocEditor {
    * once, has `build` make the .docx (avoiding the document's bookmark names, `taken`), and pastes
    * its paragraphs (all but the .docx's last, empty one) in one undo step. Inserted into a list (an
    * empty numbered line, or after a numbered paragraph, looking past headings and empty lines), its
-   * body paragraphs continue it. The caret ends at the end of the insert. Returns where it went (null
-   * when `build` made nothing).
+   * body paragraphs continue it. Every insert leaves one empty line below it (numbered when the
+   * insert is), and the caret goes there. Returns where it went (null when `build` made nothing).
    */
   insertDocx(build: (taken: string[]) => BuiltInsert | null): Promise<Inserted | null>
   /**
@@ -95,25 +96,24 @@ export interface PlanBlock {
 export interface InsertPlan {
   /** First add an empty line after this paragraph (at the end, or in front of a table). */
   newLineAfter: number | null
-  /** The paragraph it goes in front of, or onto (replaceBlank); also its first paragraph once in. */
+  /** The paragraph it goes in front of; also its first paragraph once in. */
   at: number
-  /** It lands on an empty line and takes its place: no empty (numbered) line is left below. */
-  replaceBlank: boolean
-  /** The caret ends at the end of this paragraph: the insert's last. */
-  caret: number
+  /** The empty line below it once in, where the caret goes. */
+  below: number
 }
 
 /**
  * Where an insert at the caret goes. Pure: `blocks` is the body now, `caret` the caret's paragraph.
  * - On the caret's line if it's empty, else in front of the paragraph after it.
- * - Landing on an empty line, it takes the line's place.
- * - At the end, or in front of a table, an empty line is added for it first, and it takes that.
+ * - At the end, or in front of a table, an empty line is added for it first.
+ * - Every insert leaves one empty line below it: the empty line it landed on, pushed down, or else a
+ *   new one (WordCraft's caretBelow). Never two.
  */
 export function planInsert(blocks: PlanBlock[], caret: number, paragraphs: number): InsertPlan {
   const blank = (n: number) => n < blocks.length && blocks[n].type !== 'table' && (blocks[n].text ?? '') === ''
   const at = blank(caret) ? caret : caret + 1
   const newLine = at >= blocks.length || blocks[at].type === 'table'
-  return { newLineAfter: newLine ? at - 1 : null, at, replaceBlank: newLine || blank(at), caret: at + Math.max(paragraphs, 1) - 1 }
+  return { newLineAfter: newLine ? at - 1 : null, at, below: at + paragraphs }
 }
 
 /**
@@ -368,12 +368,11 @@ export function mountDocEditor(container: HTMLElement, opts: DocEditorOptions): 
         data: toBase64(built.bytes),
         name: `oawriter-insert-${++insertCount}.docx`,
         continueList,
-        replaceBlank: plan.replaceBlank,
+        // The empty line below: a plain body line, numbered when the insert is; the caret goes there.
+        caretBelow: blockParaProps('para'),
         ...(listOf !== null ? { listOf } : {}),
       },
     ])
-    // Ready to type at the end of what went in (Enter starts the next paragraph, numbered in a list).
-    commands.push(caretAt(plan.caret, END))
     await execute('oa.group', { label: 'Insert Form Paragraph', commands: commands.map(([id, params]) => ({ id, params: params ?? {} })) })
     return { start: plan.at, paragraphs: built.paragraphs }
   }
