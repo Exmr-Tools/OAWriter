@@ -1,0 +1,55 @@
+// Finding where an anchored insert goes: under a heading, named by its path of headings
+// (["DETAILED ACTION", "Notice of Pre-AIA or AIA Status"]). Read from the document at the moment of
+// the insert (docEditor's insertDocx), never kept: the result is a paragraph index into that reading.
+import { headingBookmarkName, isBookmarkOf } from './fpDocx'
+
+export interface AnchorBlock {
+  type?: string
+  text?: string
+  bookmarks: string[]
+}
+
+/** Heading text as compared: case, runs of spaces (non-breaking too) and a trailing ":" or "." don't count. */
+export const normalizeHeading = (t: string) =>
+  t.replace(/[\s ]+/g, ' ').trim().replace(/[\s:.]+$/, '').toLowerCase()
+
+/** Longer than this, a paragraph with a heading's bookmark is body text the bookmark drifted into. */
+const MAX_HEADING_CHARS = 120
+
+/**
+ * The first body paragraph that is heading `label`: its text is the label (as normalizeHeading
+ * compares), or it holds the heading's HEADING_ bookmark (or a "_2" copy of it) and still looks like
+ * a heading: not empty (the heading was deleted, its bookmark left behind), not a form paragraph's
+ * text (FP_ bookmark), not long. -1 if none. Tables are skipped.
+ */
+export function findHeading(blocks: AnchorBlock[], label: string): number {
+  const text = normalizeHeading(label)
+  const base = headingBookmarkName(label)
+  return blocks.findIndex((b) => {
+    if (b.type === 'table') return false
+    const t = normalizeHeading(b.text ?? '')
+    if (t === text) return true
+    return (
+      b.bookmarks.some((n) => isBookmarkOf(n, base)) &&
+      t !== '' &&
+      t.length <= MAX_HEADING_CHARS &&
+      !b.bookmarks.some((n) => n.startsWith('FP_'))
+    )
+  })
+}
+
+/**
+ * Where an insert anchored under `path` goes: in front of paragraph `before`, opening with the
+ * headings in `headings` (the ones of the path that aren't there).
+ * - The deepest heading of the path that's in the document, wherever it is (a status heading
+ *   above DETAILED ACTION still counts, so it isn't added twice): right under it.
+ * - None: in front of the first paragraph that isn't a table, opening with the whole path.
+ */
+export function resolveUnder(blocks: AnchorBlock[], path: string[]): { before: number; headings: string[] } {
+  for (let d = path.length - 1; d >= 0; d--) {
+    const i = findHeading(blocks, path[d])
+    if (i >= 0) return { before: i + 1, headings: path.slice(d + 1) }
+  }
+  const first = blocks.findIndex((b) => b.type !== 'table')
+  return { before: first >= 0 ? first : blocks.length, headings: [...path] }
+}

@@ -193,12 +193,11 @@ test('Tab moves an item to a. at the next level, laid out by the list', async ({
   expect(p.paragraph.props.indentLeft ?? 0).toBe(0)
 })
 
-async function insertFp(page: Page, id: string, display: string, button: RegExp = /^Insert \d/) {
+async function insertFp(page: Page, id: string, display: string) {
   const inserts = Number(await page.getByTestId('fp-panel').getAttribute('data-inserts'))
   await page.getByLabel('Search form paragraphs').fill(id)
   await page.getByText(`(${display})`, { exact: true }).first().click()
   await page.getByRole('button', { name: /^Insert \d/ }).click()
-  if (button.source !== /^Insert \d/.source) await page.getByRole('button', { name: button }).click()
   await expect(page.getByTestId('fp-panel')).toHaveAttribute('data-inserts', String(inserts + 1), { timeout: ci(20_000) })
 }
 
@@ -257,18 +256,22 @@ async function editorFocused(page: Page) {
   await expect.poll(() => frame.evaluate(() => document.hasFocus()), { timeout: ci(10_000) }).toBe(true)
 }
 
-test('with nothing to fill in, the caret goes below the form paragraph, numbered when the insert is', async ({ page }) => {
+test('on an empty numbered line, the insert takes its place: no empty numbered line is left, and Enter continues the count', async ({ page }) => {
   const frame = await openApp(page)
-  // In a list: the empty numbered line below continues it.
   await focusAt(page, frame, 0, 0)
   await type(page, '1. One')
   await enter(page)
   await insertFp(page, '7.30.05', '07-30-05')
-  await editorFocused(page)
-  await type(page, 'Typed')
+  // One, then 7.30.05's body paragraphs as 2-6, and nothing after them.
   const shown = await numbered(frame)
-  expect(shown.at(-1)).toBe('7 Typed') // One, then 7.30.05's body paragraphs as 2-6
   expect(shown[0]).toBe('1 One')
+  expect(shown.at(-1)).toMatch(/^6 /)
+  expect((await blocks(frame)).at(-1)?.text).not.toBe('')
+  // The caret is at the end of the insert: Enter starts the next item.
+  await editorFocused(page)
+  await enter(page)
+  await type(page, 'Typed')
+  expect((await numbered(frame)).at(-1)).toBe('7 Typed')
 })
 
 test('7.23.aia in a list: its own "1." to "4." items stay unnumbered and the count goes on below', async ({ page }) => {
@@ -276,16 +279,19 @@ test('7.23.aia in a list: its own "1." to "4." items stay unnumbered and the cou
   await focusAt(page, frame, 0, 0)
   await type(page, '1. One')
   await enter(page)
-  await insertFp(page, '7.23.aia', '07-23-aia', /only$/) // without its prerequisite, 7.03.aia
+  await insertFp(page, '7.23.aia', '07-23-aia')
   await editorFocused(page)
-  await type(page, 'Typed')
+  // The insert ends on its own unnumbered "4." item: typed "3. " continues the count.
+  await enter(page)
+  await type(page, '3. Typed')
   const shown = await numbered(frame)
   expect(shown[1]).toMatch(/^2 The factual inquiries/)
   expect(shown.slice(2, 6).map((l) => l.slice(0, 4))).toEqual([' 1. ', ' 2. ', ' 3. ', ' 4. '])
   expect(shown.at(-1)).toBe('3 Typed')
+  expect(shown).toHaveLength(7)
 })
 
-test('with nothing to fill in, before a following paragraph: a new plain line below, and that paragraph keeps its formatting', async ({ page }) => {
+test('before a following paragraph: no empty line between, Enter gives a plain body line, and that paragraph keeps its formatting', async ({ page }) => {
   const frame = await openApp(page)
   await focusAt(page, frame, 0, 0)
   await type(page, 'Plain')
@@ -294,7 +300,9 @@ test('with nothing to fill in, before a following paragraph: a new plain line be
   const next = (await blocks(frame))[1].props
   await focusAt(page, frame, 0, 0)
   await insertFp(page, '7.30.05', '07-30-05')
+  expect((await blocks(frame))[9].text).toBe('Next') // Plain, the 8 inserted paragraphs, Next
   await editorFocused(page)
+  await enter(page)
   await type(page, 'Typed')
   const bs = await blocks(frame)
   const typed = bs.findIndex((b) => b.text === 'Typed')
@@ -334,28 +342,54 @@ test('after typing in an inserted form paragraph, undo takes back the typing, th
   }
 })
 
-test('Insert all into a list: the heading stays unnumbered and the paragraphs continue the count', async ({ page }) => {
+test('Insert into a list puts in only that form paragraph, and its body paragraphs continue the count', async ({ page }) => {
   const frame = await openApp(page)
   await focusAt(page, frame, 0, 0)
   await type(page, '1. One')
   await enter(page)
   await type(page, 'Two')
   await enter(page)
-  await insertFp(page, '7.15.aia', '07-15-aia', /Insert all/)
+  // 7.15.aia's notes ask for 7.03.aia, 7.07.aia, 7.08.aia and 7.12.aia: none of them goes in.
+  await insertFp(page, '7.15.aia', '07-15-aia')
   const shown = await numbered(frame)
-  expect(shown.slice(0, 2)).toEqual(['1 One', '2 Two'])
-  const rest = shown.slice(2)
-  // Every inserted line is either an unnumbered heading or the next number.
-  let next = 3
-  for (const line of rest) {
-    if (/^\d/.test(line)) expect(line).toMatch(new RegExp(`^${next++} `))
-  }
-  expect(next).toBeGreaterThan(5) // 7.03.aia, 7.06, 7.15.aia (and their body paragraphs) all numbered
-  const bs = await blocks(frame)
-  for (const b of bs) {
-    const heading = (b as Block & { objects?: { type: string; name?: string }[] }).objects?.some((o) => o.name?.startsWith('HEADING_'))
-    if (heading) expect(b.list).toBeUndefined()
-  }
+  expect(shown).toEqual(['1 One', '2 Two', expect.stringMatching(/^3 Claim\(s\) \[ 1 \] is\/are rejected/)])
+  const fps = (await blocks(frame)).flatMap((b) =>
+    ((b as Block & { objects?: { type: string; name?: string }[] }).objects ?? []).filter((o) => o.type === 'bookmarkStart' && o.name?.startsWith('FP_')),
+  )
+  expect(fps.map((o) => o.name)).toEqual(['FP_07_15_AIA'])
+})
+
+test('7.21.aia after 7.20.aia: both numbered, 12 pt after the quote, no empty numbered line', async ({ page }) => {
+  const frame = await openApp(page)
+  await focusAt(page, frame, 0, 0)
+  await type(page, '1. One')
+  await enter(page)
+  await insertFp(page, '7.20.aia', '07-20-aia')
+  await editorFocused(page)
+  await enter(page)
+  await insertFp(page, '7.21.aia', '07-21-aia')
+  const shown = await numbered(frame)
+  expect(shown[0]).toBe('1 One')
+  expect(shown[1]).toMatch(/^2 The following is a quotation of 35 U\.S\.C\. 103/)
+  expect(shown.at(-1)).toMatch(/^3 Claim \[ 1 \] is\/are rejected under 35 U\.S\.C\. 103/)
+  expect(shown).toHaveLength(4) // One, 7.20.aia, its quote, 7.21.aia: no empty numbered line
+  // 7.20.aia's quote: 12 pt after it, so 7.21.aia doesn't sit right against it.
+  const quote = (await blocks(frame)).find((b) => b.text?.startsWith('A patent for a claimed invention'))
+  expect(quote?.props?.spaceAfter).toBe(12)
+})
+
+test('7.21.aia after 7.23.aia continues the count past 7.23.aia’s own unnumbered "1."–"4." items', async ({ page }) => {
+  const frame = await openApp(page)
+  await focusAt(page, frame, 0, 0)
+  await type(page, '1. One')
+  await enter(page)
+  await insertFp(page, '7.23.aia', '07-23-aia')
+  await insertFp(page, '7.21.aia', '07-21-aia')
+  const shown = await numbered(frame)
+  expect(shown[1]).toMatch(/^2 The factual inquiries/)
+  expect(shown.slice(2, 6).map((l) => l.slice(0, 4))).toEqual([' 1. ', ' 2. ', ' 3. ', ' 4. '])
+  expect(shown.at(-1)).toMatch(/^3 Claim \[ 1 \] is\/are rejected under 35 U\.S\.C\. 103/)
+  expect(shown).toHaveLength(7)
 })
 
 test('a form paragraph inserted on a plain line is not numbered', async ({ page }) => {

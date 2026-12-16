@@ -1,0 +1,1479 @@
+diff --git a/e2e/insert.spec.ts b/e2e/insert.spec.ts
+index b017aca..e57502a 100644
+--- a/e2e/insert.spec.ts
++++ b/e2e/insert.spec.ts
+@@ -173,7 +173,9 @@ test('one insert undoes with Undo, and the prerequisite dialog can insert everyt
+   await page.getByRole('button', { name: /Insert all/ }).click()
+   await insertsDone(page, 1)
+   const names = (await bookmarkNames(frame)).filter((n) => n.startsWith('FP_'))
+-  expect(names).toEqual(['FP_07_03_AIA', 'FP_07_06', 'FP_07_15_AIA'])
++  // 7.03.aia, then the note's first choice (7.07.aia, 7.08.aia, 7.12.aia — not 7.103); not 7.06,
++  // which is needed only for applications claiming pre-AIA priority.
++  expect(names).toEqual(['FP_07_03_AIA', 'FP_07_07_AIA', 'FP_07_08_AIA', 'FP_07_12_AIA', 'FP_07_15_AIA'])
+ 
+   // One Cmd/Ctrl+Z removes the whole insert (the paste and the first paragraph's formatting).
+   await focusAt(page, frame, 0, 0)
+@@ -182,6 +184,24 @@ test('one insert undoes with Undo, and the prerequisite dialog can insert everyt
+   expect((await blocks(frame)).map((b) => b.text).join('')).toBe('')
+ })
+ 
++test('the prerequisite dialog inserts the chosen alternative and a ticked conditional one', async ({ page }) => {
++  const frame = await openApp(page)
++  await focusAt(page, frame, 0, 0)
++  await selectFp(page, '7.21.aia', '07-21-aia')
++  await insertSelected(page)
++  const dialog = page.getByRole('dialog')
++  await dialog.getByRole('radio', { name: /7\.103/ }).check()
++  await dialog.getByRole('checkbox', { name: /claiming priority/ }).check()
++  await dialog.getByRole('button', { name: /Insert all/ }).click()
++  await insertsDone(page, 1)
++  expect((await bookmarkNames(frame)).filter((n) => n.startsWith('FP_'))).toEqual([
++    'FP_07_03_AIA',
++    'FP_07_103',
++    'FP_07_06',
++    'FP_07_21_AIA',
++  ])
++})
++
+ test('inserting the same form paragraph twice gives unique bookmarks', async ({ page }) => {
+   const frame = await openApp(page)
+   await focusAt(page, frame, 0, 0)
+diff --git a/e2e/numbering.spec.ts b/e2e/numbering.spec.ts
+index 26ef35e..ed6de97 100644
+--- a/e2e/numbering.spec.ts
++++ b/e2e/numbering.spec.ts
+@@ -257,18 +257,22 @@ async function editorFocused(page: Page) {
+   await expect.poll(() => frame.evaluate(() => document.hasFocus()), { timeout: ci(10_000) }).toBe(true)
+ }
+ 
+-test('with nothing to fill in, the caret goes below the form paragraph, numbered when the insert is', async ({ page }) => {
++test('on an empty numbered line, the insert takes its place: no empty numbered line is left, and Enter continues the count', async ({ page }) => {
+   const frame = await openApp(page)
+-  // In a list: the empty numbered line below continues it.
+   await focusAt(page, frame, 0, 0)
+   await type(page, '1. One')
+   await enter(page)
+   await insertFp(page, '7.30.05', '07-30-05')
+-  await editorFocused(page)
+-  await type(page, 'Typed')
++  // One, then 7.30.05's body paragraphs as 2-6, and nothing after them.
+   const shown = await numbered(frame)
+-  expect(shown.at(-1)).toBe('7 Typed') // One, then 7.30.05's body paragraphs as 2-6
+   expect(shown[0]).toBe('1 One')
++  expect(shown.at(-1)).toMatch(/^6 /)
++  expect((await blocks(frame)).at(-1)?.text).not.toBe('')
++  // The caret is at the end of the insert: Enter starts the next item.
++  await editorFocused(page)
++  await enter(page)
++  await type(page, 'Typed')
++  expect((await numbered(frame)).at(-1)).toBe('7 Typed')
+ })
+ 
+ test('7.23.aia in a list: its own "1." to "4." items stay unnumbered and the count goes on below', async ({ page }) => {
+@@ -278,14 +282,17 @@ test('7.23.aia in a list: its own "1." to "4." items stay unnumbered and the cou
+   await enter(page)
+   await insertFp(page, '7.23.aia', '07-23-aia', /only$/) // without its prerequisite, 7.03.aia
+   await editorFocused(page)
+-  await type(page, 'Typed')
++  // The insert ends on its own unnumbered "4." item: typed "3. " continues the count.
++  await enter(page)
++  await type(page, '3. Typed')
+   const shown = await numbered(frame)
+   expect(shown[1]).toMatch(/^2 The factual inquiries/)
+   expect(shown.slice(2, 6).map((l) => l.slice(0, 4))).toEqual([' 1. ', ' 2. ', ' 3. ', ' 4. '])
+   expect(shown.at(-1)).toBe('3 Typed')
++  expect(shown).toHaveLength(7)
+ })
+ 
+-test('with nothing to fill in, before a following paragraph: a new plain line below, and that paragraph keeps its formatting', async ({ page }) => {
++test('before a following paragraph: no empty line between, Enter gives a plain body line, and that paragraph keeps its formatting', async ({ page }) => {
+   const frame = await openApp(page)
+   await focusAt(page, frame, 0, 0)
+   await type(page, 'Plain')
+@@ -294,7 +301,9 @@ test('with nothing to fill in, before a following paragraph: a new plain line be
+   const next = (await blocks(frame))[1].props
+   await focusAt(page, frame, 0, 0)
+   await insertFp(page, '7.30.05', '07-30-05')
++  expect((await blocks(frame))[9].text).toBe('Next') // Plain, the 8 inserted paragraphs, Next
+   await editorFocused(page)
++  await enter(page)
+   await type(page, 'Typed')
+   const bs = await blocks(frame)
+   const typed = bs.findIndex((b) => b.text === 'Typed')
+@@ -343,14 +352,20 @@ test('Insert all into a list: the heading stays unnumbered and the paragraphs co
+   await enter(page)
+   await insertFp(page, '7.15.aia', '07-15-aia', /Insert all/)
+   const shown = await numbered(frame)
+-  expect(shown.slice(0, 2)).toEqual(['1 One', '2 Two'])
+-  const rest = shown.slice(2)
+-  // Every inserted line is either an unnumbered heading or the next number.
+-  let next = 3
+-  for (const line of rest) {
++  // 7.03.aia went to the top, under the new headings, as item 1 of the list below.
++  expect(shown.slice(0, 5)).toEqual([
++    ' DETAILED ACTION',
++    ' Notice of Pre-AIA or AIA Status',
++    expect.stringMatching(/^1 The present application/),
++    '2 One',
++    '3 Two',
++  ])
++  let next = 4
++  for (const line of shown.slice(5)) {
+     if (/^\d/.test(line)) expect(line).toMatch(new RegExp(`^${next++} `))
+   }
+-  expect(next).toBeGreaterThan(5) // 7.03.aia, 7.06, 7.15.aia (and their body paragraphs) all numbered
++  expect(next).toBe(7) // 7.07.aia, 7.08.aia, 7.15.aia numbered 4-6; 7.12.aia's (a)(1) and (a)(2) not
++  expect(shown.at(-1)).toMatch(/^6 Claim\(s\) \[ 1 \]/) // no empty numbered line after it
+   const bs = await blocks(frame)
+   for (const b of bs) {
+     const heading = (b as Block & { objects?: { type: string; name?: string }[] }).objects?.some((o) => o.name?.startsWith('HEADING_'))
+@@ -358,6 +373,47 @@ test('Insert all into a list: the heading stays unnumbered and the paragraphs co
+   }
+ })
+ 
++test('a prerequisite 7.03.aia goes under the status heading, not at the caret', async ({ page }) => {
++  const frame = await openApp(page)
++  await focusAt(page, frame, 0, 0)
++  await type(page, '1. One')
++  await enter(page)
++  await type(page, 'Two')
++  await insertFp(page, '7.21.aia', '07-21-aia', /Insert all/)
++  const shown = await numbered(frame)
++  expect(shown.slice(0, 6)).toEqual([
++    ' DETAILED ACTION',
++    ' Notice of Pre-AIA or AIA Status',
++    expect.stringMatching(/^1 The present application/),
++    '2 One',
++    '3 Two',
++    expect.stringMatching(/^4 The following is a quotation of 35 U\.S\.C\. 103/),
++  ])
++  // 7.20.aia's quote, then 7.21.aia at the caret.
++  expect(shown[7]).toMatch(/^5 Claim \[ 1 \] is\/are rejected under 35 U\.S\.C\. 103/)
++  expect(shown).toHaveLength(8) // no empty numbered line after it
++  // 7.20.aia's quote: 12 pt after it, so 7.21.aia doesn't sit right against it.
++  const quote = (await blocks(frame)).find((b) => b.text?.startsWith('A patent for a claimed invention'))
++  expect(quote?.props?.spaceAfter).toBe(12)
++})
++
++test('a typed "Detailed Action:" (no bookmark) is found: the status heading and 7.03.aia go under it', async ({ page }) => {
++  const frame = await openApp(page)
++  await focusAt(page, frame, 0, 0)
++  await type(page, 'Detailed Action:')
++  await enter(page)
++  await type(page, '1. One')
++  await insertFp(page, '7.21.aia', '07-21-aia', /Insert all/)
++  const shown = await numbered(frame)
++  expect(shown.slice(0, 4)).toEqual([
++    ' Detailed Action:',
++    ' Notice of Pre-AIA or AIA Status',
++    expect.stringMatching(/^1 The present application/),
++    '2 One',
++  ])
++  expect(shown.filter((l) => /DETAILED ACTION/i.test(l))).toHaveLength(1)
++})
++
+ test('a form paragraph inserted on a plain line is not numbered', async ({ page }) => {
+   const frame = await openApp(page)
+   await focusAt(page, frame, 0, 0)
+diff --git a/scripts/fpParse.ts b/scripts/fpParse.ts
+index dfa88af..b75cf15 100644
+--- a/scripts/fpParse.ts
++++ b/scripts/fpParse.ts
+@@ -230,21 +230,108 @@ function withoutFollowedBy(text: string): string {
+   return out
+ }
+ 
+-/** Whether `text` names form paragraph `id` (7.12 isn't named by 7.122). */
+-function names(text: string, id: string): boolean {
+-  return new RegExp(`(?<![\\d.])${id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?!\\d)`, 'i').test(text)
++const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
++
++/** Blank (keep positions) every match of `re` in `text`. */
++const blank = (text: string, re: RegExp) => text.replace(re, (m) => ' '.repeat(m.length))
++
++/** Where each linked form paragraph is named in `text`, in order. */
++function namedAt(text: string, links: string[]): { id: string; at: number; end: number }[] {
++  const found: { id: string; at: number; end: number }[] = []
++  for (const id of new Set(links)) {
++    const re = new RegExp(`(?<![\\d.])${escapeRe(id)}(?![\\d]|\\.\\d|\\.[a-z])`, 'gi')
++    for (const m of text.matchAll(re)) found.push({ id, at: m.index!, end: m.index! + m[0].length })
++  }
++  // "7.03" inside "7.03.aia" when both are linked: keep the longer.
++  return found
++    .filter((f) => !found.some((g) => g !== f && g.at <= f.at && g.end >= f.end && g.end - g.at > f.end - f.at))
++    .sort((a, b) => a.at - b.at)
++}
++
++/**
++ * The prerequisites one "must be preceded by …" clause names, as groups that are each required,
++ * every group a list of options (one option: required as is; several: the examiner picks one).
++ *   "7.20.aia or 7.103"                       → [[7.20.aia], [7.103]]
++ *   "either 7.07.aia and 7.08.aia or by 7.103" → [[7.07.aia, 7.08.aia], [7.103]]
++ *   "14.24 or 14.25 AND 14.26"                → [[14.24], [14.25]] and [[14.26]]
++ *   "7.30.02 or 7.103 and 7.34.01"            → [[7.30.02], [7.103]] and [[7.34.01]]
++ */
++export function optionGroups(clause: string, links: string[]): string[][][] {
++  const ids = namedAt(clause, links)
++  if (ids.length === 0) return []
++  // How each id joins the one before it.
++  type Join = 'group' | 'looseOr' | 'or' | 'and' | 'comma'
++  const joins: Join[] = ids.map((f, i) => {
++    if (i === 0) return 'comma'
++    const between = clause.slice(ids[i - 1].end, f.at)
++    if (/\bAND\b|\band then\b/.test(between)) return 'group'
++    if (/\bor\b/i.test(between)) return /\bby\b|\bparagraphs?\b/i.test(between) ? 'looseOr' : 'or'
++    return /\band\b/i.test(between) ? 'and' : 'comma'
++  })
++  const groups: { id: string; join: Join }[][] = [[]]
++  ids.forEach((f, i) => {
++    if (joins[i] === 'group') groups.push([])
++    groups[groups.length - 1].push({ id: f.id, join: joins[i] })
++  })
++  const uniq = (xs: string[]) => [...new Set(xs)]
++  return groups.flatMap((g): string[][][] => {
++    // "either A and B, or by C": the "or by" splits options, each all of its ids.
++    if (g.some((x) => x.join === 'looseOr')) {
++      const options: string[][] = [[]]
++      g.forEach((x, i) => (i > 0 && x.join === 'looseOr' ? options.push([x.id]) : options[options.length - 1].push(x.id)))
++      return [options.map(uniq)]
++    }
++    if (g.some((x) => x.join === 'or')) {
++      // "A, B, or C": any one of them.
++      if (!g.some((x) => x.join === 'and')) return [uniq(g.map((x) => x.id)).map((id) => [id])]
++      // "A or B and C": "or" binds tighter, so a choice of A or B, and C.
++      const parts: string[][] = []
++      g.forEach((x) => (x.join === 'or' ? parts[parts.length - 1].push(x.id) : parts.push([x.id])))
++      return parts.map((p) => uniq(p).map((id) => [id]))
++    }
++    return [[uniq(g.map((x) => x.id))]]
++  })
++}
++
++/**
++ * The sentences of a note item that say this form paragraph must come after others, each with
++ * the clause naming them and the condition it holds under, if any.
++ */
++function prereqClauses(text: string): { clause: string; when?: string }[] {
++  // Sentences end at ". " before a capital (ids like "7.03.aia" have no space after their dots).
++  const sentences = stripItemNumber(text).split(/(?<=\.)\s+(?=[A-Z(])/)
++  const out: { clause: string; when?: string }[] = []
++  for (const s of sentences) {
++    const m = PREREQ_RE.exec(s)
++    if (!m) continue
++    let clause = withoutFollowedBy(s.slice(m.index + m[0].length))
++    clause = blank(clause, /\([^()]*\)/g) // asides: "(to set forth … 112(f) or pre-AIA …)"
++    clause = blank(clause, /\bmay (?:also )?be used\b.*$/i) // optional companions
++    clause = blank(clause, /\bone or more of\b[^,;]*(?:as appropriate)?/gi) // "one or more of 7.08 to 7.14 as appropriate"
++    clause = blank(clause, /\S+,?\s+if appropriate\b/gi) // "7.30.06, if appropriate"
++    clause = clause.replace(/\band\/or\b/gi, 'and   ')
++    // "For applications claiming priority …, this form paragraph must be preceded by": a condition.
++    const lead = s.slice(0, m.index).match(/^(.*?)\s*(?:this (?:form )?paragraph|it)\s+(?:\w+\s+){0,3}$/i)?.[1]
++    const when = /^this (?:form )?paragraph\b/i.test(lead ?? '') ? undefined : lead?.replace(/(?:,|\s+and)+$/, '').trim() || undefined
++    out.push({ clause, ...(when ? { when } : {}) })
++  }
++  return out
+ }
+ 
+ function prerequisitesFrom(noteItems: { text: string; links: string[] }[]): FpPrereq[] {
+   return noteItems
+-    .filter((i) => PREREQ_RE.test(i.text) && i.links.length)
+-    .map((i) => {
+-      const before = withoutFollowedBy(i.text)
+-      // A link whose form paragraph is named only in a "followed by" clause isn't a prerequisite.
+-      const ids = [...new Set(i.links)].filter((id) => !names(i.text, id) || names(before, id))
+-      return { note: i.text, ids, alternatives: /\beither\b|\bor by\b|\bor form paragraphs?\b|\bor\s+\d/i.test(before) }
+-    })
+-    .filter((r) => r.ids.length > 0)
++    .filter((i) => i.links.length && PREREQ_RE.test(i.text))
++    .flatMap((i) =>
++      prereqClauses(i.text).flatMap(({ clause, when }) =>
++        optionGroups(clause, i.links).map((options) => ({
++          note: i.text,
++          ids: [...new Set(options.flat())],
++          options,
++          alternatives: options.length > 1,
++          ...(when ? { when } : {}),
++        })),
++      ),
++    )
+ }
+ 
+ // ── Page → paragraphs ─────────────────────────────────────────────────────────────────────────
+diff --git a/src/__tests__/fpParse.test.ts b/src/__tests__/fpParse.test.ts
+index 506a9fd..a96aca3 100644
+--- a/src/__tests__/fpParse.test.ts
++++ b/src/__tests__/fpParse.test.ts
+@@ -3,6 +3,7 @@ import {
+   compareIds,
+   fallbackPrompt,
+   normalizeId,
++  optionGroups,
+   parseFormParagraphPage,
+   promptsFromNotes,
+   runsText,
+@@ -77,6 +78,16 @@ const FOLLOWS = `
+   <li class="nobull">2. This form paragraph must follow form paragraph <b><a href="#fp7.81">7.81</a></b>.</li>
+   </ul>`
+ 
++const CONDITIONAL = `
++  <a name="fp7.21.aia"></a>
++  <h1 class="page-title">7.21.aia  Rejection, 35 U.S.C. 103</h1>
++  <p>Text.</p>
++  <h3>Examiner Note:</h3>  <ul style="list-style-type: none;">
++  <li class="nobull">1. This form paragraph should only be used in an application filed on or after March 16, 2013. This form paragraph must be preceded by form paragraph <b><a href="#fp7.03.aia">7.03.aia</a></b>.</li>
++  <li class="nobull">2. This form paragraph must be preceded by either form paragraph <b><a href="#fp7.20.aia">7.20.aia</a></b> or form paragraph <b><a href="#fp7.103">7.103</a></b>.</li>
++  <li class="nobull">7. For applications claiming priority to, or the benefit of, an application filed before March 16, 2013, this form paragraph must be preceded by form paragraph <b><a href="#fp7.06">7.06</a></b>.</li>
++  </ul>`
++
+ describe('parseFormParagraphPage', () => {
+   const { paragraphs, excluded } = parseFormParagraphPage(page(FP_7_15_AIA, FP_2_05, FP_QUOTE, RESERVED, LEADING_ZERO))
+   const get = (id: string) => paragraphs.find((p) => p.id === id)!
+@@ -129,6 +140,19 @@ describe('parseFormParagraphPage', () => {
+     expect(prereqs('7.82')).toEqual([{ ids: ['7.81'], alternatives: false }])
+   })
+ 
++  it('keeps a note\'s condition ("For applications claiming priority …")', () => {
++    const { paragraphs: ps } = parseFormParagraphPage(page(CONDITIONAL))
++    expect(ps[0].prerequisites).toEqual([
++      expect.objectContaining({ options: [['7.03.aia']], alternatives: false }),
++      expect.objectContaining({ options: [['7.20.aia'], ['7.103']], alternatives: true }),
++      expect.objectContaining({
++        options: [['7.06']],
++        when: 'For applications claiming priority to, or the benefit of, an application filed before March 16, 2013',
++      }),
++    ])
++    expect(ps[0].prerequisites[0].when).toBeUndefined()
++  })
++
+   it('repairs a bracket split across tags ([2</b>])', () => {
+     expect(get('2.05').text).toBe('disclosed in prior Application No. [1], filed [2], and names the inventor.')
+     expect(get('2.05').fields.map((f) => f.fromNote)).toEqual([false, false])
+@@ -220,3 +244,23 @@ describe('bookmarkName', () => {
+     expect(bookmarkName('18.07.03a')).toBe('FP_18_07_03A')
+   })
+ })
++
++describe('optionGroups', () => {
++  const g = (clause: string) => optionGroups(clause, [...clause.matchAll(/\d+\.\d+(?:\.[\w]+)*/g)].map((m) => m[0]))
++  it('reads choices, sets and groups from "must be preceded by …"', () => {
++    expect(g(' form paragraph 7.03.aia.')).toEqual([[['7.03.aia']]])
++    expect(g(' either form paragraph 7.20.aia or form paragraph 7.103.')).toEqual([[['7.20.aia'], ['7.103']]])
++    expect(g(' either by form paragraphs 7.07.aia and 7.08.aia or by form paragraph 7.103.')).toEqual([
++      [['7.07.aia', '7.08.aia'], ['7.103']],
++    ])
++    expect(g(' form paragraph 14.24 or 14.25 AND form paragraph 14.26.')).toEqual([[['14.24'], ['14.25']], [['14.26']]])
++    expect(g(' form paragraphs 14.16.02, 14.16.03 or 14.16.04.fti.')).toEqual([[['14.16.02'], ['14.16.03'], ['14.16.04.fti']]])
++    expect(g(' form paragraphs 13.02 and 13.02.01.')).toEqual([[['13.02', '13.02.01']]])
++    // "or" binds tighter than "and" between single form paragraphs.
++    expect(g(' 7.30.03.h, 7.30.03, and 7.30.05, and then 7.30.02 or 7.103 and 7.34.01.')).toEqual([
++      [['7.30.03.h', '7.30.03', '7.30.05']],
++      [['7.30.02'], ['7.103']],
++      [['7.34.01']],
++    ])
++  })
++})
+diff --git a/src/components/editor/OAEditor.tsx b/src/components/editor/OAEditor.tsx
+index fe02114..7f5ad57 100644
+--- a/src/components/editor/OAEditor.tsx
++++ b/src/components/editor/OAEditor.tsx
+@@ -6,8 +6,8 @@ import { SidePanel, type SideTab } from '@/components/layout/SidePanel'
+ import { WelcomeDialog } from '@/components/ui/WelcomeDialog'
+ import { DocxEditorHost } from '@/editor/DocxEditorHost'
+ import { EditorContext } from '@/editor/EditorContext'
+-import { downloadFile, type DocEditor } from '@/editor/docEditor'
+-import { blockParaProps, fragmentBody, fragmentDocx } from '@/editor/fpDocx'
++import { downloadFile, type DocEditor, type InsertPiece } from '@/editor/docEditor'
++import { fragmentBody, fragmentDocx, type FragmentBody } from '@/editor/fpDocx'
+ import { bookmarkName } from '@/types/formParagraph'
+ import { fileNameFor, formatAppNumber, getCustomProps } from '@/editor/docProps'
+ import { PLACEHOLDER_PROPS } from '@/editor/docPropsXml'
+@@ -229,19 +229,32 @@ export function OAEditor() {
+           hasHeading: (label) => headings.has(label.trim()),
+         }
+       },
+-      async insert(items) {
++      async insert(inserts) {
+         try {
+-          const { bookmarks } = await editor.bodyInfo()
+-          const body = fragmentBody(items, bookmarks)
+-          if (body.paragraphs.length === 0) return
+-          const at = await editor.insertDocx(fragmentDocx(await getTemplate(), body), {
+-            paragraphs: body.paragraphs.length,
+-            kinds: body.kinds,
+-            // Nothing to fill in: ready to type on the line below.
+-            caretBelow: body.hasFields ? undefined : blockParaProps('para'),
+-          })
+-          // Ready to type: select the first fill-in of what was inserted.
+-          if (body.hasFields) await editor.nextFillin(false, { from: at, to: at + body.paragraphs.length })
++          const template = await getTemplate()
++          // Each insert is built once the editor has read the document and found its spot: an
++          // anchored one opens with the headings that are missing there.
++          const bodies: (FragmentBody | null)[] = inserts.map(() => null)
++          const pieces: InsertPiece[] = inserts.map((ins, k) => ({
++            at: ins.at,
++            build({ headings, taken }) {
++              const body = fragmentBody([...headings.map((label) => ({ kind: 'heading' as const, label })), ...ins.items], taken)
++              if (body.paragraphs.length === 0) return null
++              bodies[k] = body
++              return {
++                bytes: fragmentDocx(template, body),
++                paragraphs: body.paragraphs.length,
++                kinds: body.kinds,
++                bookmarks: body.bookmarks,
++              }
++            },
++          }))
++          const placed = await editor.insertDocx(pieces)
++          // Ready to type: the first fill-in of the caret's insert (else of the last one inserted).
++          const caretK = inserts.findIndex((i) => i.at === 'caret')
++          const k = caretK >= 0 && placed[caretK] ? caretK : placed.findLastIndex((p) => p !== null)
++          const spot = placed[k]
++          if (spot && bodies[k]?.hasFields) await editor.nextFillin(false, { from: spot.start, to: spot.start + spot.paragraphs })
+           editor.focus()
+         } catch (e) {
+           report(e)
+diff --git a/src/components/form-paragraphs/FormParagraphPanel.tsx b/src/components/form-paragraphs/FormParagraphPanel.tsx
+index b132e27..d0418ee 100644
+--- a/src/components/form-paragraphs/FormParagraphPanel.tsx
++++ b/src/components/form-paragraphs/FormParagraphPanel.tsx
+@@ -1,17 +1,22 @@
+ import { useState, useRef, useEffect } from 'react'
+ import { isField, type FormParagraph } from '@/types/formParagraph'
+ import type { InsertItem } from '@/editor/fpDocx'
++import type { InsertAt } from '@/editor/docEditor'
+ import { useFormParagraphs } from './useFormParagraphs'
+ import { CATEGORIES, type CatNode } from './categories'
+ import { CATEGORIES_AIA } from './categories-aia'
+ import { ALPHABETICAL } from './alphabetical'
+ import { SUBJECT } from './subject'
++import { planPrereqs } from './prereqPlan'
++import { isStatusFp, STATUS_SECTION } from '@/editor/statusSection'
+ 
+ interface PendingInsert {
+   paragraph: FormParagraph
+-  missingHeaders: string[]      // prerequisite FP ids not yet in the document
+-  missingChoices: string[]      // "either … or …" prerequisite notes with none of their FPs present
++  doc: DocSnapshot
+   missingHeading?: string       // parent section heading label not yet in doc
++  /** The examiner's choices in the dialog, by need key (see planPrereqs). */
++  picks: Record<string, number>
++  on: Record<string, boolean>
+ }
+ 
+ // ─── Panel root ───────────────────────────────────────────────────────────────
+@@ -24,11 +29,17 @@ export interface DocSnapshot {
+   hasHeading(label: string): boolean
+ }
+ 
++/** Form paragraphs and headings to insert, in order, and where they go. */
++export interface FpInsert {
++  items: InsertItem[]
++  at: InsertAt
++}
++
+ /** What the panel needs from the document editor to insert form paragraphs. */
+ export interface FpInserter {
+   snapshot(): Promise<DocSnapshot>
+-  /** Insert these, in order, at the cursor (one undo step). */
+-  insert(items: InsertItem[]): Promise<void>
++  /** Insert each where it says (one undo step). At most one goes at the caret. */
++  insert(inserts: FpInsert[]): Promise<void>
+ }
+ 
+ interface FormParagraphPanelProps {
+@@ -50,11 +61,11 @@ export function FormParagraphPanel({ regime, inserter }: FormParagraphPanelProps
+   // Completed inserts (exposed as data-inserts, so tests can wait for one to finish).
+   const [inserts, setInserts] = useState(0)
+ 
+-  const run = async (items: InsertItem[]) => {
++  const run = async (inserts: FpInsert[]) => {
+     if (!inserter || busy) return
+     setBusy(true)
+     try {
+-      await inserter.insert(items)
++      await inserter.insert(inserts)
+     } finally {
+       setBusy(false)
+       setInserts((n) => n + 1)
+@@ -64,39 +75,41 @@ export function FormParagraphPanel({ regime, inserter }: FormParagraphPanelProps
+   const handleInsert = async (paragraph: FormParagraph, parentHeading?: string) => {
+     if (!inserter || busy) return
+     const doc = await inserter.snapshot()
+-    const required = paragraph.prerequisites.filter((r) => !r.alternatives)
+-    const missingHeaders = [...new Set(required.flatMap((r) => r.ids))].filter((id) => !doc.hasFp(id))
+-    const missingChoices = paragraph.prerequisites
+-      .filter((r) => r.alternatives && !r.ids.some((id) => doc.hasFp(id)))
+-      .map((r) => r.note)
++    const plan = planPrereqs({ paragraph, byId: index?.byId ?? new Map(), has: (id) => doc.hasFp(id) })
+     const missingHeading = parentHeading && !doc.hasHeading(parentHeading) ? parentHeading : undefined
+-    if (missingHeaders.length > 0 || missingChoices.length > 0 || missingHeading) {
+-      setPendingInsert({ paragraph, missingHeaders, missingChoices, missingHeading })
++    if (plan.needs.length > 0 || missingHeading) {
++      setPendingInsert({ paragraph, doc, missingHeading, picks: {}, on: {} })
+       return
+     }
+-    await run([{ kind: 'fp', paragraph }])
++    await run([{ items: [{ kind: 'fp', paragraph }], at: 'caret' }])
+   }
+ 
+-  const handleInsertHeading = (label: string) => run([{ kind: 'heading', label }])
++  const handleInsertHeading = (label: string) => run([{ items: [{ kind: 'heading', label }], at: 'caret' }])
+ 
+   const handleInsertAll = async () => {
+     if (!pendingInsert) return
+-    const items: InsertItem[] = []
+-    if (pendingInsert.missingHeading) items.push({ kind: 'heading', label: pendingInsert.missingHeading })
+-    for (const id of pendingInsert.missingHeaders) {
+-      const headerFP = index?.byId.get(id)
+-      if (headerFP) items.push({ kind: 'fp', paragraph: headerFP })
++    // At the caret: the section heading, the prerequisites, then the paragraph. A prerequisite 7.03.aia
++    // goes under the status section's headings instead (added there if missing).
++    const atCaret: FpInsert = { items: [], at: 'caret' }
++    const inStatus: FpInsert = { items: [], at: { under: STATUS_SECTION } }
++    if (pendingInsert.missingHeading) atCaret.items.push({ kind: 'heading', label: pendingInsert.missingHeading })
++    for (const id of pendingPlan(pendingInsert).insert) {
++      const fp = index?.byId.get(id)
++      if (fp) (isStatusFp(id) ? inStatus : atCaret).items.push({ kind: 'fp', paragraph: fp })
+     }
+-    items.push({ kind: 'fp', paragraph: pendingInsert.paragraph })
++    atCaret.items.push({ kind: 'fp', paragraph: pendingInsert.paragraph })
+     setPendingInsert(null)
+-    await run(items)
++    await run(inStatus.items.length > 0 ? [inStatus, atCaret] : [atCaret])
+   }
+ 
++  const pendingPlan = (p: PendingInsert) =>
++    planPrereqs({ paragraph: p.paragraph, byId: index?.byId ?? new Map(), has: (id) => p.doc.hasFp(id), picks: p.picks, on: p.on })
++
+   const handleInsertAnyway = async () => {
+     if (!pendingInsert) return
+     const paragraph = pendingInsert.paragraph
+     setPendingInsert(null)
+-    await run([{ kind: 'fp', paragraph }])
++    await run([{ items: [{ kind: 'fp', paragraph }], at: 'caret' }])
+   }
+ 
+   const actions: NodeActions = {
+@@ -235,18 +248,27 @@ export function FormParagraphPanel({ regime, inserter }: FormParagraphPanelProps
+       </div>
+ 
+       {pendingInsert && (() => {
+-        const resolvedFPs = pendingInsert.missingHeaders.map(
+-          (id) => index?.byId.get(id) ?? { id, title: 'Not in the current MPEP' },
+-        )
+-        const hasMultiple =
+-          resolvedFPs.length + pendingInsert.missingChoices.length + (pendingInsert.missingHeading ? 1 : 0) > 1
++        const plan = pendingPlan(pendingInsert)
++        const fpOf = (id: string) => index?.byId.get(id) ?? { id, title: 'Not in the current MPEP' }
++        const missing = (ids: string[]) => ids.filter((id) => !pendingInsert.doc.hasFp(id))
++        const count = plan.insert.length + (pendingInsert.missingHeading ? 1 : 0)
++        const hasMultiple = count + plan.needs.filter((n) => !n.on).length > 1
++        const setPick = (key: string, i: number) =>
++          setPendingInsert({ ...pendingInsert, picks: { ...pendingInsert.picks, [key]: i } })
++        const setOn = (key: string, v: boolean) => setPendingInsert({ ...pendingInsert, on: { ...pendingInsert.on, [key]: v } })
++        const fpLine = (ids: string[]) =>
++          ids.map((id) => (
++            <span key={id} className="block">
++              <strong>¶ {id}</strong> — {fpOf(id).title}
++            </span>
++          ))
+         return (
+           <div
+             className="oa-ui fixed inset-0 z-50 flex items-center justify-center bg-black/40"
+             role="dialog"
+             aria-modal="true"
+           >
+-            <div className="w-full max-w-md rounded-lg bg-white p-6 shadow-xl">
++            <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-lg bg-white p-6 shadow-xl">
+               <h2 className="mb-2 text-base font-semibold text-gray-900">
+                 {hasMultiple ? 'Prerequisites missing' : 'Prerequisite missing'}
+               </h2>
+@@ -256,22 +278,61 @@ export function FormParagraphPanel({ regime, inserter }: FormParagraphPanelProps
+                 ("{pendingInsert.paragraph.title}"), add{' '}
+                 {hasMultiple ? 'these' : 'this'} to your document first:
+               </p>
+-              <ul className="mb-4 space-y-1">
++              <ul className="mb-4 list-none space-y-2 pl-0" data-testid="fp-prereqs">
+                 {pendingInsert.missingHeading && (
+                   <li className="text-sm">
+                     Section heading: <strong>"{pendingInsert.missingHeading}"</strong>
+                   </li>
+                 )}
+-                {resolvedFPs.map((fp) => (
+-                  <li key={fp.id} className="text-sm">
+-                    <strong>¶ {fp.id}</strong> — {fp.title}
+-                  </li>
+-                ))}
+-                {pendingInsert.missingChoices.map((note) => (
+-                  <li key={note} className="text-sm text-gray-700">
+-                    One of: <em>{note}</em>
+-                  </li>
+-                ))}
++                {plan.needs.map((n) => {
++                  const via = n.for !== pendingInsert.paragraph.id && (
++                    <span className="block text-xs text-gray-500">needed by ¶ {n.for}</span>
++                  )
++                  const body =
++                    n.options.length === 1 ? (
++                      fpLine(missing(n.options[0]))
++                    ) : (
++                      <fieldset className={n.on ? '' : 'opacity-50'} disabled={!n.on}>
++                        <legend className="text-xs text-gray-500">One of:</legend>
++                        {n.options.map((o, i) => (
++                          <label key={i} className="flex cursor-pointer items-start gap-2">
++                            <input
++                              type="radio"
++                              className="mt-1"
++                              name={n.key}
++                              checked={n.picked === i}
++                              onChange={() => setPick(n.key, i)}
++                            />
++                            <span>{fpLine(o)}</span>
++                          </label>
++                        ))}
++                      </fieldset>
++                    )
++                  return (
++                    <li key={n.key} className="text-sm" title={n.note}>
++                      {n.when ? (
++                        <>
++                          <label className="flex cursor-pointer items-start gap-2">
++                            <input
++                              type="checkbox"
++                              className="mt-1"
++                              checked={n.on}
++                              onChange={(e) => setOn(n.key, e.target.checked)}
++                            />
++                            <span>
++                              <span className="block text-xs text-gray-500">Only if: {n.when}</span>
++                              {n.options.length === 1 && <span className={n.on ? '' : 'text-gray-500'}>{body}</span>}
++                            </span>
++                          </label>
++                          {n.options.length > 1 && <div className="ml-6">{body}</div>}
++                        </>
++                      ) : (
++                        body
++                      )}
++                      {via}
++                    </li>
++                  )
++                })}
+               </ul>
+               <div className="flex flex-col gap-2">
+                 <button
+@@ -280,16 +341,20 @@ export function FormParagraphPanel({ regime, inserter }: FormParagraphPanelProps
+                   onClick={() => void handleInsertAll()}
+                   className="rounded bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700"
+                 >
+-                  Insert {hasMultiple ? 'all' : 'it'} + ¶ {pendingInsert.paragraph.id}
+-                </button>
+-                <button
+-                  type="button"
+-                  onMouseDown={(e) => e.preventDefault()}
+-                  onClick={() => void handleInsertAnyway()}
+-                  className="rounded border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+-                >
+-                  Insert ¶ {pendingInsert.paragraph.id} only
++                  {count === 0
++                    ? `Insert ¶ ${pendingInsert.paragraph.id}`
++                    : `Insert ${count > 1 ? 'all' : 'it'} + ¶ ${pendingInsert.paragraph.id}`}
+                 </button>
++                {count > 0 && (
++                  <button
++                    type="button"
++                    onMouseDown={(e) => e.preventDefault()}
++                    onClick={() => void handleInsertAnyway()}
++                    className="rounded border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
++                  >
++                    Insert ¶ {pendingInsert.paragraph.id} only
++                  </button>
++                )}
+                 <button
+                   type="button"
+                   onMouseDown={(e) => e.preventDefault()}
+diff --git a/src/editor/docEditor.ts b/src/editor/docEditor.ts
+index 38bc746..e3560a7 100644
+--- a/src/editor/docEditor.ts
++++ b/src/editor/docEditor.ts
+@@ -9,6 +9,7 @@
+ import type { HeaderProps } from './docProps'
+ import { bodyRuns, type NumBlock } from './numbering'
+ import { outlineParagraphs, type OutlineParagraph } from './outline'
++import { resolveUnder } from './anchors'
+ 
+ export interface DocEditor {
+   /** Open .docx bytes, replacing the current document. */
+@@ -20,12 +21,15 @@ export interface DocEditor {
+   /** Run a WordCraft command. */
+   execute<T = unknown>(command: string, params?: Record<string, unknown>): Promise<T>
+   /**
+-   * Paste the paragraphs of a .docx (all but its last, empty one) at the caret: on the caret's line if
+-   * it's empty, else after the caret's paragraph. Inserted into a list (an empty numbered line, or
+-   * after a numbered paragraph, looking past headings and empty lines), its body paragraphs continue
+-   * that list. Returns the first inserted paragraph's index.
++   * The one way content goes into the document. Reads the document once, works out where each piece
++   * goes (`InsertPiece.at`: the caret, or under a heading), has each piece build its .docx for that
++   * spot, and pastes their paragraphs (all but each .docx's last, empty one), all in one undo step.
++   * Inserted into a list (an empty numbered line, or after a numbered paragraph, looking past
++   * headings and empty lines; with nothing numbered above, the list below), a piece's body
++   * paragraphs continue it. The caret ends on the caret piece. Returns, per piece, where it went
++   * (null for a piece that built nothing).
+    */
+-  insertDocx(bytes: Uint8Array, options: InsertDocxOptions): Promise<number>
++  insertDocx(pieces: InsertPiece[]): Promise<(InsertedPiece | null)[]>
+   /**
+    * Select the next (or previous) FILLIN field, wrapping around (not within `within`'s paragraphs); null
+    * when there are none. Typing then replaces it with plain (not bold) text (our WordCraft copy does both).
+@@ -70,17 +74,119 @@ export interface OutlineInfo {
+   caret: number | null
+ }
+ 
+-export interface InsertDocxOptions {
++/**
++ * Where an insert goes.
++ * - 'caret': on the caret's line if it's empty, else in front of the paragraph after it (on a new
++ *   last line at the end).
++ * - { under: [heading, …, heading] }: right under the deepest heading of that path the document has
++ *   (found by its text or its HEADING_ bookmark), opening with the path's headings it doesn't have;
++ *   with none of them, in front of the first paragraph (see anchors.ts).
++ * Inserts landing on the same line go in in list order.
++ */
++export type InsertAt = 'caret' | { under: string[] }
++
++/** Something to insert, and where. */
++export interface InsertPiece {
++  at: InsertAt
++  /**
++   * Make the .docx, once the document's been read: open with `headings` (an `under` anchor's
++   * missing headings), and use no bookmark name in `taken` (the document's and earlier pieces').
++   * null: nothing to insert.
++   */
++  build(spot: { headings: string[]; taken: string[] }): BuiltPiece | null
++}
++
++export interface BuiltPiece {
++  bytes: Uint8Array
+   /** How many paragraphs the .docx has before its final empty one. */
+   paragraphs: number
+   /** Each paragraph's kind (fpDocx FragmentBody.kinds): the 'para' ones are numbered in a list. */
+   kinds?: string[]
+-  /**
+-   * Leave the caret on the line below the insert (when there's nothing to fill in), formatted as a
+-   * body paragraph with these properties: an empty line there is used, else one is added. In a list
+-   * it continues the list, as the insert's body paragraphs do.
+-   */
+-  caretBelow?: Record<string, unknown>
++  /** Bookmark names it uses (so later pieces don't reuse them). */
++  bookmarks: string[]
++}
++
++export interface InsertedPiece {
++  /** Its first paragraph, once everything is in. */
++  start: number
++  paragraphs: number
++}
++
++/** A piece's place in the document as read: the caret, or in front of paragraph `before`. */
++export type PlannedAt = 'caret' | { before: number }
++
++/** What planPieces needs of a body block. */
++export interface PlanBlock {
++  type?: string
++  text?: string
++}
++
++/** One piece's oa.insertDocx, in the document as it is by then (earlier steps done). */
++export interface PlanStep {
++  piece: number
++  /** First add an empty line after this paragraph (a landing at the end, or in front of a table). */
++  newLineAfter: number | null
++  /** The paragraph it goes in front of, or onto (replaceBlank). */
++  at: number
++  /** It lands on an empty line and takes its place: no empty line (or stray list number) is left below. */
++  replaceBlank: boolean
++}
++
++export interface PiecePlan {
++  /** In list order. */
++  steps: PlanStep[]
++  /** Each piece's first paragraph, once all are in. */
++  starts: number[]
++  /** The caret ends at the end of this paragraph: the caret piece's last (else the last piece's). */
++  caret: number
++}
++
++/**
++ * Where each piece goes, step by step (see InsertAt). Pure: `blocks` is the body now, `caret` the
++ * caret's paragraph. Works on a model of the document, so each step's paragraph numbers allow for
++ * the steps before it: a piece that took an empty line's place leaves one paragraph fewer.
++ * - A piece lands in front of its paragraph: the caret's line if that's empty, else the one after
++ *   it; or the one an anchor resolved to.
++ * - Landing on an empty line, it takes the line's place.
++ * - Several on one line go in list order. A later one goes after the earlier ones' paragraphs and
++ *   never takes the place of the user's own empty line further down.
++ * - At the end, or in front of a table, an empty line is added for it first, and it takes that.
++ */
++export function planPieces(blocks: PlanBlock[], caret: number, pieces: { paragraphs: number; at: PlannedAt }[]): PiecePlan {
++  const carets = pieces.flatMap((p, k) => (p.at === 'caret' ? [k] : []))
++  if (carets.length > 1) throw new Error('At most one piece can go at the caret.')
++  const blank = (n: number) => n < blocks.length && blocks[n].type !== 'table' && (blocks[n].text ?? '') === ''
++  // The document as it changes: its own paragraphs (by index now) and the pieces' paragraphs.
++  type Item = { orig: number; blank: boolean; table: boolean } | { piece: number }
++  const items: Item[] = blocks.map((b, n) => ({ orig: n, blank: blank(n), table: b.type === 'table' }))
++  const isPiece = (it: Item | undefined): it is { piece: number } => !!it && 'piece' in it
++  const landing = pieces.map((p) =>
++    p.at === 'caret' ? (blank(caret) ? caret : caret + 1) : Math.max(0, Math.min(p.at.before, blocks.length)),
++  )
++  const steps: PlanStep[] = pieces.map((p, k) => {
++    const m = landing[k]
++    let at = items.findIndex((it) => !isPiece(it) && it.orig === m)
++    let replaceBlank = at >= 0 && !isPiece(items[at]) && (items[at] as { blank: boolean }).blank
++    if (at < 0) {
++      // Its line was taken by an earlier piece on it (or it's the end): after the earlier ones.
++      const last = items.findLastIndex((it) => isPiece(it) && landing[it.piece] === m)
++      at = last >= 0 ? last + 1 : items.length
++      replaceBlank = false
++    }
++    let newLineAfter: number | null = null
++    const target = items[at]
++    if (at >= items.length || (!isPiece(target) && target.table)) {
++      if (at === 0) throw new Error('Can’t insert in front of a table at the start of the document.')
++      newLineAfter = at - 1
++      items.splice(at, 0, { orig: -1, blank: true, table: false })
++      replaceBlank = true
++    }
++    items.splice(at, replaceBlank ? 1 : 0, ...Array.from({ length: p.paragraphs }, () => ({ piece: k })))
++    return { piece: k, newLineAfter, at, replaceBlank }
++  })
++  const starts = pieces.map((_, k) => items.findIndex((it) => isPiece(it) && it.piece === k))
++  const c = carets[0] ?? pieces.length - 1
++  return { steps, starts, caret: pieces.length ? starts[c] + pieces[c].paragraphs - 1 : 0 }
+ }
+ 
+ export interface Fillin {
+@@ -281,37 +387,62 @@ export function mountDocEditor(container: HTMLElement, opts: DocEditorOptions):
+ 
+   type Command = [string, Record<string, unknown>?]
+   const caretAt = (i: number, off = 0): Command => ['caret.set', { pos: { story: 'body', path: [i], off } }]
++  /** An offset past any paragraph's end: caret.set clamps it to the end. */
++  const END = 1_000_000_000
+ 
+-  async function insertDocx(bytes: Uint8Array, { kinds, caretBelow }: InsertDocxOptions): Promise<number> {
++  async function insertDocx(pieces: InsertPiece[]): Promise<(InsertedPiece | null)[]> {
++    if (pieces.length === 0) return []
+     const sel = await execute<{ focus: Pos }>('document.selection')
+-    if (sel.focus.story !== 'body' || sel.focus.path.length !== 1) {
++    const atCaret = pieces.some((p) => p.at === 'caret')
++    if (atCaret && (sel.focus.story !== 'body' || sel.focus.path.length !== 1)) {
+       throw new Error('Put the cursor on a line of the document body (not a header, footer or table) to insert.')
+     }
++    // One reading of the document: anchors are found, pieces built and placed from it.
+     const blocks = await inspectBlocks()
+-    const i = sel.focus.path[0]
+-    const here = blocks[i]
+-    const emptyHere = here?.type !== 'table' && (here?.text ?? '') === ''
+-
+-    // One oa.group: one undo step, one frame. On an empty line: insert there. Otherwise in front of
+-    // the next paragraph, or on a new last line.
++    const anchorBlocks = blocks.map((b) => ({
++      type: b.type,
++      text: b.text,
++      bookmarks: (b.objects ?? []).flatMap((o) => (o.type === 'bookmarkStart' && o.name ? [o.name] : [])),
++    }))
++    let taken = anchorBlocks.flatMap((b) => b.bookmarks)
++    const placed: { k: number; at: PlannedAt; built: BuiltPiece }[] = []
++    pieces.forEach((p, k) => {
++      const spot = p.at === 'caret' ? { before: -1, headings: [] } : resolveUnder(anchorBlocks, p.at.under)
++      const built = p.build({ headings: spot.headings, taken })
++      if (!built || built.paragraphs === 0) return
++      taken = [...taken, ...built.bookmarks]
++      placed.push({ k, at: p.at === 'caret' ? 'caret' : { before: spot.before }, built })
++    })
++    const out: (InsertedPiece | null)[] = pieces.map(() => null)
++    if (placed.length === 0) return out
++    const plan = planPieces(blocks, sel.focus.path[0] ?? 0, placed.map(({ at, built }) => ({ at, paragraphs: built.paragraphs })))
++    // WordCraft (Patent examiner numbering on) works out the list each piece goes into: its body
++    // paragraphs continue it; quotes, centered lines, headings and sub-items don't.
++    const continueList = (k?: string[]) => bodyRuns(k ?? []).flatMap(([a, z]) => Array.from({ length: z - a }, (_, j) => a + j))
++    // One oa.group: one undo step, one frame.
+     const commands: Command[] = []
+-    let at = i
+-    if (!emptyHere) {
+-      const next = blocks[i + 1]
+-      at = i + 1
+-      if (!next || next.type === 'table') commands.push(caretAt(i, here?.len ?? 0), ['text.newParagraph'])
++    for (const step of plan.steps) {
++      const p = placed[step.piece].built
++      // Under a heading found here (maybe one typed as plain text, which WordCraft doesn't see as a
++      // heading): the list to continue is the one below it.
++      const anchored = placed[step.piece].at !== 'caret'
++      if (step.newLineAfter !== null) commands.push(caretAt(step.newLineAfter, END), ['text.newParagraph'])
++      commands.push(caretAt(step.at), [
++        'oa.insertDocx',
++        {
++          data: toBase64(p.bytes),
++          name: `oawriter-insert-${++insertCount}.docx`,
++          continueList: continueList(p.kinds),
++          replaceBlank: step.replaceBlank,
++          ...(anchored ? { listBelow: true } : {}),
++        },
++      ])
+     }
+-    // WordCraft (Patent examiner numbering on) works out the list the insert goes into: the body
+-    // paragraphs continue it; quotes, centered lines, headings and sub-items don't. With nothing to fill
+-    // in, the caret goes to the line below, ready to type (numbered in a list).
+-    const continueList = bodyRuns(kinds ?? []).flatMap(([a, z]) => Array.from({ length: z - a }, (_, k) => a + k))
+-    commands.push(caretAt(at), [
+-      'oa.insertDocx',
+-      { data: toBase64(bytes), name: `oawriter-insert-${++insertCount}.docx`, continueList, ...(caretBelow ? { caretBelow } : {}) },
+-    ])
+-    if (!caretBelow) commands.push(caretAt(at))
++    // Ready to type at the end of what went in (Enter starts the next paragraph, numbered in a list).
++    commands.push(caretAt(plan.caret, END))
+     await execute('oa.group', { label: 'Insert Form Paragraph', commands: commands.map(([id, params]) => ({ id, params: params ?? {} })) })
+-    return at
++    placed.forEach(({ k, built }, j) => (out[k] = { start: plan.starts[j], paragraphs: built.paragraphs }))
++    return out
+   }
+ 
+   return {
+@@ -333,10 +464,12 @@ export function mountDocEditor(container: HTMLElement, opts: DocEditorOptions):
+       return { texts: doc.blocks.map((b) => b.text ?? ''), paragraphs: outlineParagraphs(doc.blocks), caret }
+     },
+ 
+-    insertDocx: (bytes, options) => serial(() => insertDocx(bytes, options)),
++    insertDocx: (pieces) => serial(() => insertDocx(pieces)),
+ 
+     async nextFillin(back = false, within) {
+       // One command in our WordCraft copy: skips other fields, wraps (not within an insert's paragraphs).
++      // Within an insert: from its start (the caret is left at its end), so its first fill-in comes first.
++      if (within && !back) await execute('caret.set', { pos: { story: 'body', path: [within.from], off: 0 } })
+       const r = await execute<{ prompt: string; default: string; paragraph: number }>(
+         back ? 'oa.previousFillin' : 'oa.nextFillin',
+         within ? { from: within.from, to: within.to } : {},
+diff --git a/src/editor/fpDocx.ts b/src/editor/fpDocx.ts
+index dcafcc7..74df976 100644
+--- a/src/editor/fpDocx.ts
++++ b/src/editor/fpDocx.ts
+@@ -36,6 +36,18 @@ export function uniqueBookmark(base: string, taken: Set<string>): string {
+   }
+ }
+ 
++/**
++ * Whether bookmark `name` is `base` or a copy uniqueBookmark made of it ("…_2", cut to fit Word's
++ * limit first: HEADING_NOTICE_OF_PRE_AIA_OR_AIA_STATUS_ is 40 characters, so its copy is
++ * HEADING_NOTICE_OF_PRE_AIA_OR_AIA_STATU_2). Not another name that starts the same way.
++ */
++export function isBookmarkOf(name: string, base: string): boolean {
++  const b = base.slice(0, MAX_BOOKMARK)
++  if (name === b) return true
++  const m = /^(.*)(_\d+)$/.exec(name)
++  return !!m && m[1] === b.slice(0, MAX_BOOKMARK - m[2].length)
++}
++
+ /** A FILLIN prompt as Word field-code text: inside "…", so straight quotes become curly and \ is doubled. */
+ function fieldText(s: string): string {
+   return s.replace(/\\/g, '\\\\').replace(/"([^"]*)"/g, '“$1”').replace(/"/g, '”')
+@@ -86,12 +98,17 @@ function runsXml(runs: FpRun[], prompts: Map<number, string>): string {
+     .join('')
+ }
+ 
+-/** Paragraph properties OACS gives each kind of block. */
++/**
++ * Paragraph properties OACS gives each kind of block. A quote is single-spaced with 12 pt after
++ * each paragraph: double-spaced body text has a line's gap below it, so without the 12 pt the
++ * next paragraph (another quote part, or the next form paragraph) would sit right against the
++ * quote (the user's choice, 2026-12-15: every quote paragraph, so (a)(1) and (a)(2) stand apart).
++ */
+ export function blockPPr(block: Pick<FpBlock, 'kind' | 'indentPt'>): string {
+   const extra = Math.round((block.indentPt ?? 0) * TWIPS_PER_PT)
+   switch (block.kind) {
+     case 'quote':
+-      return `<w:spacing w:line="240" w:lineRule="auto"/><w:ind w:left="${720 + extra}" w:right="720"/>`
++      return `<w:spacing w:after="240" w:line="240" w:lineRule="auto"/><w:ind w:left="${720 + extra}" w:right="720"/>`
+     case 'center':
+       return '<w:spacing w:line="480" w:lineRule="auto"/><w:jc w:val="center"/>'
+     default:
+@@ -107,7 +124,7 @@ export function blockParaProps(kind: FpBlock['kind'] | 'heading', indentPt = 0):
+   const base = { style: 'Normal', numbering: { num: 0, level: 0 }, spaceBefore: 0, spaceAfter: 0 }
+   switch (kind) {
+     case 'quote':
+-      return { ...base, align: 'left', indentLeft: 36 + indentPt, indentRight: 36, indentFirst: 0, lineSpacing: { rule: 'multiple', value: 1 } }
++      return { ...base, spaceAfter: 12, align: 'left', indentLeft: 36 + indentPt, indentRight: 36, indentFirst: 0, lineSpacing: { rule: 'multiple', value: 1 } }
+     case 'center':
+       return { ...base, align: 'center', indentLeft: 0, indentRight: 0, indentFirst: 0, lineSpacing: { rule: 'multiple', value: 2 } }
+     case 'heading':
+diff --git a/src/types/formParagraph.ts b/src/types/formParagraph.ts
+index 1347ed5..2f17f8d 100644
+--- a/src/types/formParagraph.ts
++++ b/src/types/formParagraph.ts
+@@ -51,13 +51,27 @@ export interface FpField {
+   fromNote: boolean
+ }
+ 
++/**
++ * One requirement from an examiner note ("must be preceded by …"). A note can give several
++ * ("14.24 or 14.25 AND 14.26" is a choice of 14.24 or 14.25, and 14.26).
++ */
+ export interface FpPrereq {
+   /** The note item it came from. */
+   note: string
+-  /** Linked form paragraph ids, in note order. */
++  /** Every form paragraph in `options`, in note order. */
+   ids: string[]
+-  /** The note offers a choice ("either … or …"), so not every id is required. */
++  /**
++   * Ways to meet it, each a set of form paragraphs that together do: one option is required as
++   * is; several ("either 7.07.aia and 7.08.aia, or 7.103") are a choice of one.
++   */
++  options: string[][]
++  /** The note offers a choice (`options.length > 1`). */
+   alternatives: boolean
++  /**
++   * Required only in some cases: the note's condition, e.g. "For applications claiming priority
++   * to, or the benefit of, an application filed before March 16, 2013".
++   */
++  when?: string
+ }
+ 
+ export interface FormParagraphData {
+diff --git a/src/components/form-paragraphs/prereqPlan.ts b/src/components/form-paragraphs/prereqPlan.ts
+new file mode 100644
+index 0000000..2685868
+--- /dev/null
++++ b/src/components/form-paragraphs/prereqPlan.ts
+@@ -0,0 +1,92 @@
++// What inserting a form paragraph needs first: its examiner note's prerequisites that the document
++// doesn't have yet, followed down (a chosen prerequisite's own prerequisites come before it).
++import type { FormParagraph, FpPrereq } from '@/types/formParagraph'
++
++/** One prerequisite not yet met, as the dialog shows it. */
++export interface PrereqNeed {
++  /** Stable across re-plans: "<form paragraph id>#<prerequisite index>". */
++  key: string
++  /** The form paragraph whose note asks for it. */
++  for: string
++  note: string
++  /** Ways to meet it (one: required as is; several: a choice). */
++  options: string[][]
++  /** The option that will be inserted. */
++  picked: number
++  /** Required only in this case; such a need is off until the examiner turns it on. */
++  when?: string
++  /** Whether it will be inserted. */
++  on: boolean
++}
++
++export interface PrereqPlan {
++  needs: PrereqNeed[]
++  /** Form paragraph ids to insert before the paragraph, in order. */
++  insert: string[]
++}
++
++export interface PlanInput {
++  paragraph: FormParagraph
++  byId: Map<string, FormParagraph>
++  /** The document already has this form paragraph. */
++  has: (id: string) => boolean
++  /** The examiner's picks, by need key. */
++  picks?: Record<string, number>
++  /** Conditional needs the examiner turned on, by need key. */
++  on?: Record<string, boolean>
++}
++
++/** The option to offer first: the one the document has most of already; else the note's first. */
++function defaultPick(r: FpPrereq, present: (id: string) => boolean): number {
++  let best = 0
++  let bestCount = -1
++  r.options.forEach((o, i) => {
++    const n = o.filter(present).length
++    if (n > bestCount) [best, bestCount] = [i, n]
++  })
++  return best
++}
++
++export function planPrereqs({ paragraph, byId, has, picks = {}, on = {} }: PlanInput): PrereqPlan {
++  const needs: PrereqNeed[] = []
++  const insert: string[] = []
++  const planned = new Set<string>()
++  const visiting = new Set<string>()
++  const present = (id: string) => has(id) || planned.has(id)
++
++  const add = (id: string) => {
++    if (present(id) || visiting.has(id)) return
++    const fp = byId.get(id)
++    if (fp) visit(fp)
++    planned.add(id)
++    insert.push(id)
++  }
++
++  const visit = (fp: FormParagraph) => {
++    visiting.add(fp.id)
++    fp.prerequisites.forEach((r, i) => {
++      // Met if every form paragraph of one option is there.
++      if (r.options.some((o) => o.every(present))) return
++      // Asked for already (7.06 by both 7.15.aia and 7.07.aia): show it once.
++      const same = JSON.stringify([r.options, r.when ?? ''])
++      if (needs.some((n) => JSON.stringify([n.options, n.when ?? '']) === same)) return
++      const key = `${fp.id}#${i}`
++      const pick = picks[key]
++      const need: PrereqNeed = {
++        key,
++        for: fp.id,
++        note: r.note,
++        options: r.options,
++        picked: pick !== undefined && pick < r.options.length ? pick : defaultPick(r, present),
++        ...(r.when ? { when: r.when } : {}),
++        on: r.when ? !!on[key] : true,
++      }
++      needs.push(need)
++      if (need.on) for (const id of r.options[need.picked]) add(id)
++    })
++    visiting.delete(fp.id)
++  }
++
++  visit(paragraph)
++  return { needs, insert }
++}
+diff --git a/src/__tests__/prereqPlan.test.ts b/src/__tests__/prereqPlan.test.ts
+new file mode 100644
+index 0000000..34c4c9c
+--- /dev/null
++++ b/src/__tests__/prereqPlan.test.ts
+@@ -0,0 +1,76 @@
++import { planPrereqs } from '@/components/form-paragraphs/prereqPlan'
++import type { FormParagraph, FpPrereq } from '@/types/formParagraph'
++
++const req = (options: string[][], when?: string): FpPrereq => ({
++  note: 'Note.',
++  ids: [...new Set(options.flat())],
++  options,
++  alternatives: options.length > 1,
++  ...(when ? { when } : {}),
++})
++const fp = (id: string, ...prerequisites: FpPrereq[]): FormParagraph => ({
++  id, chapter: id.split('.')[0], title: id, blocks: [], fields: [], examinerNote: [], prerequisites, text: '',
++})
++const PRIORITY = 'For applications claiming priority to an application filed before March 16, 2013'
++// As in the MPEP, cut down.
++const byId = new Map(
++  [
++    fp('7.03.aia'),
++    fp('7.06'),
++    fp('7.103'),
++    fp('7.20.aia', req([['7.03.aia']])),
++    fp('7.21.aia', req([['7.03.aia']]), req([['7.20.aia'], ['7.103']]), req([['7.06']], PRIORITY)),
++  ].map((p) => [p.id, p]),
++)
++const plan = (docHas: string[], picks?: Record<string, number>, on?: Record<string, boolean>) =>
++  planPrereqs({ paragraph: byId.get('7.21.aia')!, byId, has: (id) => docHas.includes(id), picks, on })
++
++describe('planPrereqs', () => {
++  it('inserts the required ones and the first choice; a conditional one only when turned on', () => {
++    expect(plan([]).insert).toEqual(['7.03.aia', '7.20.aia'])
++    expect(plan([]).needs.map((n) => [n.key, n.on])).toEqual([
++      ['7.21.aia#0', true],
++      ['7.21.aia#1', true],
++      ['7.21.aia#2', false],
++    ])
++    expect(plan([], {}, { '7.21.aia#2': true }).insert).toEqual(['7.03.aia', '7.20.aia', '7.06'])
++  })
++
++  it('in a new AIA document (7.03.aia there) still inserts a choice', () => {
++    expect(plan(['7.03.aia']).insert).toEqual(['7.20.aia'])
++    expect(plan(['7.03.aia'], { '7.21.aia#1': 1 }).insert).toEqual(['7.103'])
++  })
++
++  it("puts a chosen prerequisite's own prerequisites before it", () => {
++    const p = planPrereqs({ paragraph: byId.get('7.20.aia')!, byId, has: () => false })
++    expect(p.insert).toEqual(['7.03.aia'])
++    const q = planPrereqs({
++      paragraph: fp('x', req([['7.20.aia'], ['7.103']])),
++      byId,
++      has: () => false,
++    })
++    expect(q.insert).toEqual(['7.03.aia', '7.20.aia'])
++    expect(q.needs.map((n) => n.for)).toEqual(['x', '7.20.aia'])
++  })
++
++  it('treats a choice the document already meets as met, and offers what it has most of first', () => {
++    expect(plan(['7.03.aia', '7.103']).needs.map((n) => n.key)).toEqual(['7.21.aia#2'])
++    const p = planPrereqs({
++      paragraph: fp('y', req([['7.20.aia', '7.06'], ['7.103']])),
++      byId,
++      has: (id) => id === '7.06',
++    })
++    expect(p.needs[0].picked).toBe(0)
++    const q = planPrereqs({ paragraph: fp('y', req([['7.06'], ['7.103', '7.03.aia']])), byId, has: (id) => id === '7.03.aia' })
++    expect(q.needs[0].picked).toBe(1)
++  })
++})
++
++describe('planPrereqs, repeated requests', () => {
++  it('lists a prerequisite two form paragraphs ask for once', () => {
++    const m = new Map(byId)
++    m.set('7.07.aia', fp('7.07.aia', req([['7.06']], PRIORITY)))
++    const p = planPrereqs({ paragraph: fp('z', req([['7.07.aia']]), req([['7.06']], PRIORITY)), byId: m, has: () => false })
++    expect(p.needs.filter((n) => n.options[0][0] === '7.06')).toHaveLength(1)
++  })
++})
+diff --git a/src/editor/statusSection.ts b/src/editor/statusSection.ts
+new file mode 100644
+index 0000000..26ad9eb
+--- /dev/null
++++ b/src/editor/statusSection.ts
+@@ -0,0 +1,14 @@
++// How an office action opens, as the new-document templates have it (scripts/make-new-documents.mjs):
++//   DETAILED ACTION
++//   Notice of Pre-AIA or AIA Status
++//   1. 7.03.aia (or 7.03.fti)
++// A prerequisite 7.03.aia / 7.03.fti goes there, under STATUS_SECTION (anchors.ts), not at the caret.
++
++export const DETAILED_ACTION = 'DETAILED ACTION'
++export const STATUS_HEADING = 'Notice of Pre-AIA or AIA Status'
++
++/** The anchor for the status section's form paragraphs: under the status heading, under DETAILED ACTION. */
++export const STATUS_SECTION = [DETAILED_ACTION, STATUS_HEADING]
++
++/** The form paragraphs that go in the status section rather than at the caret. */
++export const isStatusFp = (id: string) => /^7\.03\.(aia|fti)$/i.test(id)
+diff --git a/src/editor/anchors.ts b/src/editor/anchors.ts
+new file mode 100644
+index 0000000..506c78e
+--- /dev/null
++++ b/src/editor/anchors.ts
+@@ -0,0 +1,55 @@
++// Finding where an anchored insert goes: under a heading, named by its path of headings
++// (["DETAILED ACTION", "Notice of Pre-AIA or AIA Status"]). Read from the document at the moment of
++// the insert (docEditor's insertDocx), never kept: the result is a paragraph index into that reading.
++import { headingBookmarkName, isBookmarkOf } from './fpDocx'
++
++export interface AnchorBlock {
++  type?: string
++  text?: string
++  bookmarks: string[]
++}
++
++/** Heading text as compared: case, runs of spaces (non-breaking too) and a trailing ":" or "." don't count. */
++export const normalizeHeading = (t: string) =>
++  t.replace(/[\s ]+/g, ' ').trim().replace(/[\s:.]+$/, '').toLowerCase()
++
++/** Longer than this, a paragraph with a heading's bookmark is body text the bookmark drifted into. */
++const MAX_HEADING_CHARS = 120
++
++/**
++ * The first body paragraph that is heading `label`: its text is the label (as normalizeHeading
++ * compares), or it holds the heading's HEADING_ bookmark (or a "_2" copy of it) and still looks like
++ * a heading: not empty (the heading was deleted, its bookmark left behind), not a form paragraph's
++ * text (FP_ bookmark), not long. -1 if none. Tables are skipped.
++ */
++export function findHeading(blocks: AnchorBlock[], label: string): number {
++  const text = normalizeHeading(label)
++  const base = headingBookmarkName(label)
++  return blocks.findIndex((b) => {
++    if (b.type === 'table') return false
++    const t = normalizeHeading(b.text ?? '')
++    if (t === text) return true
++    return (
++      b.bookmarks.some((n) => isBookmarkOf(n, base)) &&
++      t !== '' &&
++      t.length <= MAX_HEADING_CHARS &&
++      !b.bookmarks.some((n) => n.startsWith('FP_'))
++    )
++  })
++}
++
++/**
++ * Where an insert anchored under `path` goes: in front of paragraph `before`, opening with the
++ * headings in `headings` (the ones of the path that aren't there).
++ * - The deepest heading of the path that's in the document, wherever it is (a status heading
++ *   above DETAILED ACTION still counts, so it isn't added twice): right under it.
++ * - None: in front of the first paragraph that isn't a table, opening with the whole path.
++ */
++export function resolveUnder(blocks: AnchorBlock[], path: string[]): { before: number; headings: string[] } {
++  for (let d = path.length - 1; d >= 0; d--) {
++    const i = findHeading(blocks, path[d])
++    if (i >= 0) return { before: i + 1, headings: path.slice(d + 1) }
++  }
++  const first = blocks.findIndex((b) => b.type !== 'table')
++  return { before: first >= 0 ? first : blocks.length, headings: [...path] }
++}
+diff --git a/src/__tests__/anchors.test.ts b/src/__tests__/anchors.test.ts
+new file mode 100644
+index 0000000..256e080
+--- /dev/null
++++ b/src/__tests__/anchors.test.ts
+@@ -0,0 +1,91 @@
++import { findHeading, resolveUnder } from '@/editor/anchors'
++import { isBookmarkOf } from '@/editor/fpDocx'
++import { isStatusFp, STATUS_SECTION } from '@/editor/statusSection'
++import { planPieces } from '@/editor/docEditor'
++
++const b = (text: string, ...bookmarks: string[]) => ({ text, bookmarks })
++const table = { type: 'table', bookmarks: [] as string[] }
++const DA = 'HEADING_DETAILED_ACTION_'
++const STATUS = 'HEADING_NOTICE_OF_PRE_AIA_OR_AIA_STATUS_' // 40 characters: Word's limit
++const STATUS_TEXT = 'Notice of Pre-AIA or AIA Status'
++
++describe('isBookmarkOf', () => {
++  it('matches the name and its "_2" copies, cut to fit 40 characters, and nothing else', () => {
++    expect(isBookmarkOf(DA, DA)).toBe(true)
++    expect(isBookmarkOf('HEADING_DETAILED_ACTION__2', DA)).toBe(true)
++    expect(isBookmarkOf('HEADING_NOTICE_OF_PRE_AIA_OR_AIA_STATU_2', STATUS)).toBe(true)
++    expect(isBookmarkOf('HEADING_NOTICE_OF_PRE_AIA_OR_AIA_STAT_12', STATUS)).toBe(true)
++    expect(isBookmarkOf('HEADING_DETAILED_ACTION_CONTINUED_', DA)).toBe(false)
++    expect(isBookmarkOf('HEADING_DETAILED_ACTION_2_', DA)).toBe(false)
++  })
++})
++
++describe('findHeading', () => {
++  it('finds a typed heading by its text: case, spaces, a non-breaking space and a trailing colon aside', () => {
++    expect(findHeading([b('Intro'), b('  Detailed   action: ')], 'DETAILED ACTION')).toBe(1)
++  })
++
++  it('finds a heading by its bookmark when its text was edited, a "_2" copy too', () => {
++    expect(findHeading([b('Notice of AIA status (updated)', STATUS)], STATUS_TEXT)).toBe(0)
++    expect(findHeading([b('x'), b('Status notice', 'HEADING_NOTICE_OF_PRE_AIA_OR_AIA_STATU_2')], STATUS_TEXT)).toBe(1)
++  })
++
++  it('ignores a bookmark left on an empty line, drifted into a form paragraph, or into long text', () => {
++    expect(findHeading([b('', STATUS)], STATUS_TEXT)).toBe(-1)
++    expect(findHeading([b('The present application, filed on or after…', STATUS, 'FP_07_03_AIA')], STATUS_TEXT)).toBe(-1)
++    expect(findHeading([b('word '.repeat(40), STATUS)], STATUS_TEXT)).toBe(-1)
++  })
++
++  it('does not take a heading that only starts the same way, and skips tables', () => {
++    expect(findHeading([b('Detailed Action Continued', 'HEADING_DETAILED_ACTION_CONTINUED_')], 'DETAILED ACTION')).toBe(-1)
++    expect(findHeading([{ ...table, text: 'DETAILED ACTION' }, b('DETAILED ACTION')], 'DETAILED ACTION')).toBe(1)
++  })
++
++  it('takes the first of two', () => {
++    expect(findHeading([b('DETAILED ACTION', DA), b('x'), b('DETAILED ACTION', 'HEADING_DETAILED_ACTION__2')], 'DETAILED ACTION')).toBe(0)
++  })
++})
++
++describe('resolveUnder (the status section)', () => {
++  const under = (...blocks: ReturnType<typeof b>[]) => resolveUnder(blocks, STATUS_SECTION)
++
++  it('goes right under the status heading, adding nothing', () => {
++    expect(under(b('DETAILED ACTION', DA), b(STATUS_TEXT, STATUS), b('Claim 1 is rejected.'))).toEqual({ before: 2, headings: [] })
++  })
++
++  it('uses a status heading wherever it is, so none is added twice', () => {
++    expect(under(b(STATUS_TEXT, STATUS), b('DETAILED ACTION', DA))).toEqual({ before: 1, headings: [] })
++  })
++
++  it('goes under DETAILED ACTION adding the status heading', () => {
++    expect(under(b('DETAILED ACTION', DA), b('Claim 1 is rejected.'))).toEqual({ before: 1, headings: [STATUS_TEXT] })
++  })
++
++  it('with neither, goes in front of the first paragraph that is not a table, adding both', () => {
++    expect(under(b('Claim 1 is rejected.'))).toEqual({ before: 0, headings: STATUS_SECTION })
++    expect(resolveUnder([table, b('Claim 1.')], STATUS_SECTION)).toEqual({ before: 1, headings: STATUS_SECTION })
++    expect(resolveUnder([], STATUS_SECTION)).toEqual({ before: 0, headings: STATUS_SECTION })
++  })
++
++  it('under a heading that is the last paragraph: a new last line', () => {
++    const blocks = [b('One'), b(STATUS_TEXT, STATUS)]
++    const { before } = resolveUnder(blocks, STATUS_SECTION)
++    expect(before).toBe(2)
++    expect(planPieces(blocks, 0, [{ paragraphs: 1, at: { before } }]).steps).toEqual([{ piece: 0, newLineAfter: 1, at: 2, replaceBlank: true }])
++  })
++
++  it('under a heading followed by a table: a new line in front of the table', () => {
++    const blocks = [b(STATUS_TEXT, STATUS), table]
++    expect(planPieces(blocks, 0, [{ paragraphs: 1, at: { before: resolveUnder(blocks, STATUS_SECTION).before } }]).steps[0].newLineAfter).toBe(0)
++  })
++
++  it('refuses to go in front of a table at the very start', () => {
++    expect(() => planPieces([table], 0, [{ paragraphs: 1, at: { before: 0 } }])).toThrow(/table/)
++  })
++})
++
++describe('isStatusFp', () => {
++  it('is 7.03.aia and 7.03.fti only', () => {
++    expect(['7.03.aia', '7.03.fti', '7.03', '7.03.01', '7.06'].map(isStatusFp)).toEqual([true, true, false, false, false])
++  })
++})
+diff --git a/src/__tests__/planPieces.test.ts b/src/__tests__/planPieces.test.ts
+new file mode 100644
+index 0000000..0b76851
+--- /dev/null
++++ b/src/__tests__/planPieces.test.ts
+@@ -0,0 +1,76 @@
++import { planPieces } from '@/editor/docEditor'
++
++const doc = (...texts: string[]) => texts.map((text) => ({ text }))
++const table = { type: 'table' }
++/** The document after the plan: each piece's paragraphs as "k" (piece k), lines left as they were. */
++function after(blocks: { text?: string; type?: string }[], plan: ReturnType<typeof planPieces>, sizes: number[]): string[] {
++  const out: string[] = blocks.map((b) => (b.type === 'table' ? '<table>' : (b.text ?? '')))
++  for (const s of plan.steps) {
++    if (s.newLineAfter !== null) out.splice(s.newLineAfter + 1, 0, '')
++    out.splice(s.at, s.replaceBlank ? 1 : 0, ...Array.from({ length: sizes[s.piece] }, () => `${s.piece}`))
++  }
++  return out
++}
++
++describe('planPieces', () => {
++  it('on an empty line takes its place: no empty (numbered) line is left below', () => {
++    // A new AIA document: the caret on the empty line under 7.03.aia.
++    const blocks = doc('DETAILED ACTION', 'Notice', '7.03.aia', '')
++    const p = planPieces(blocks, 3, [{ paragraphs: 3, at: 'caret' }])
++    expect(p.steps).toEqual([{ piece: 0, newLineAfter: null, at: 3, replaceBlank: true }])
++    expect(after(blocks, p, [3])).toEqual(['DETAILED ACTION', 'Notice', '7.03.aia', '0', '0', '0'])
++    expect(p.caret).toBe(5) // at the end of the insert's last paragraph
++  })
++
++  it('in front of the next paragraph when the caret line has text; at the end, on a line added and taken', () => {
++    expect(after(doc('One', 'Two'), planPieces(doc('One', 'Two'), 0, [{ paragraphs: 1, at: 'caret' }]), [1])).toEqual(['One', '0', 'Two'])
++    const p = planPieces(doc('One', 'Two'), 1, [{ paragraphs: 2, at: 'caret' }])
++    expect(p.steps).toEqual([{ piece: 0, newLineAfter: 1, at: 2, replaceBlank: true }])
++    expect(after(doc('One', 'Two'), p, [2])).toEqual(['One', 'Two', '0', '0'])
++  })
++
++  it('an anchored piece above the caret: the caret piece allows for it', () => {
++    // Status section in front of One; the caret on Two, the last line.
++    const blocks = doc('DETAILED ACTION', 'Notice', 'One', 'Two')
++    const p = planPieces(blocks, 3, [
++      { paragraphs: 1, at: { before: 2 } },
++      { paragraphs: 2, at: 'caret' },
++    ])
++    expect(after(blocks, p, [1, 2])).toEqual(['DETAILED ACTION', 'Notice', '0', 'One', 'Two', '1', '1'])
++    expect(p.starts).toEqual([2, 5])
++    expect(p.caret).toBe(6)
++  })
++
++  it('in a blank document both go in, in list order, and no empty line is left', () => {
++    const p = planPieces(doc(''), 0, [
++      { paragraphs: 3, at: { before: 0 } },
++      { paragraphs: 2, at: 'caret' },
++    ])
++    expect(after(doc(''), p, [3, 2])).toEqual(['0', '0', '0', '1', '1'])
++    expect(p.starts).toEqual([0, 3])
++  })
++
++  it('a later piece on the same line never takes the place of the user’s own empty line below', () => {
++    const blocks = doc('', '', 'Text')
++    const p = planPieces(blocks, 0, [
++      { paragraphs: 1, at: { before: 0 } },
++      { paragraphs: 1, at: 'caret' },
++    ])
++    expect(after(blocks, p, [1, 1])).toEqual(['0', '1', '', 'Text'])
++  })
++
++  it('an empty line that is not the landing stays', () => {
++    const blocks = doc('One', '', 'Two')
++    expect(after(blocks, planPieces(blocks, 2, [{ paragraphs: 1, at: { before: 2 } }]), [1])).toEqual(['One', '', '0', 'Two'])
++  })
++
++  it('in front of a table: a line added for it; a table at the very start is refused', () => {
++    const blocks = [...doc('One'), table]
++    expect(after(blocks, planPieces(blocks, 0, [{ paragraphs: 1, at: 'caret' }]), [1])).toEqual(['One', '0', '<table>'])
++    expect(() => planPieces([table], 0, [{ paragraphs: 1, at: { before: 0 } }])).toThrow(/table/)
++  })
++
++  it('allows one caret piece', () => {
++    expect(() => planPieces(doc(''), 0, [{ paragraphs: 1, at: 'caret' }, { paragraphs: 1, at: 'caret' }])).toThrow()
++  })
++})

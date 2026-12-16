@@ -7,8 +7,7 @@ import { WelcomeDialog } from '@/components/ui/WelcomeDialog'
 import { DocxEditorHost } from '@/editor/DocxEditorHost'
 import { EditorContext } from '@/editor/EditorContext'
 import { downloadFile, type DocEditor } from '@/editor/docEditor'
-import { blockParaProps, fragmentBody, fragmentDocx } from '@/editor/fpDocx'
-import { bookmarkName } from '@/types/formParagraph'
+import { fragmentBody, fragmentDocx, type FragmentBody } from '@/editor/fpDocx'
 import { fileNameFor, formatAppNumber, getCustomProps } from '@/editor/docProps'
 import { PLACEHOLDER_PROPS } from '@/editor/docPropsXml'
 import { clearCurrentDoc, loadCurrentDoc } from '@/editor/persist'
@@ -215,33 +214,19 @@ export function OAEditor() {
       throw e
     }))
     return {
-      async snapshot() {
-        const { bookmarks, texts } = await editor.bodyInfo()
-        const fps = bookmarks.filter((b) => b.startsWith('FP_'))
-        const headings = new Set(texts.map((t) => t.trim()))
-        return {
-          // "7.03" matches 7.03, 7.03.aia and 7.03.fti (and their _2… copies), but not 7.03.01.
-          hasFp: (id) => {
-            const base = bookmarkName(id.replace(/\.$/, ''))
-            const re = new RegExp(`^${base}(_AIA|_FTI)?(_\\d+)?$`)
-            return fps.some((n) => re.test(n))
-          },
-          hasHeading: (label) => headings.has(label.trim()),
-        }
-      },
-      async insert(items) {
+      async insert(item) {
         try {
-          const { bookmarks } = await editor.bodyInfo()
-          const body = fragmentBody(items, bookmarks)
-          if (body.paragraphs.length === 0) return
-          const at = await editor.insertDocx(fragmentDocx(await getTemplate(), body), {
-            paragraphs: body.paragraphs.length,
-            kinds: body.kinds,
-            // Nothing to fill in: ready to type on the line below.
-            caretBelow: body.hasFields ? undefined : blockParaProps('para'),
+          const template = await getTemplate()
+          let body: FragmentBody | null = null
+          const placed = await editor.insertDocx((taken) => {
+            body = fragmentBody([item], taken)
+            if (body.paragraphs.length === 0) return null
+            return { bytes: fragmentDocx(template, body), paragraphs: body.paragraphs.length, kinds: body.kinds }
           })
-          // Ready to type: select the first fill-in of what was inserted.
-          if (body.hasFields) await editor.nextFillin(false, { from: at, to: at + body.paragraphs.length })
+          // Ready to type: its first fill-in.
+          if (placed && (body as FragmentBody | null)?.hasFields) {
+            await editor.nextFillin(false, { from: placed.start, to: placed.start + placed.paragraphs })
+          }
           editor.focus()
         } catch (e) {
           report(e)

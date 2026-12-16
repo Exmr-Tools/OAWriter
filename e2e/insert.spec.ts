@@ -49,8 +49,6 @@ test('inserting 7.15.aia writes OACS-style fill-ins, bookmark and formatting', a
   await focusAt(page, frame, 0, 0)
   await selectFp(page, '7.15.aia', '07-15-aia')
   await insertSelected(page)
-  // 7.15.aia needs 7.03.aia (and 7.06) first: insert it alone here.
-  await page.getByRole('button', { name: /only$/ }).click()
   await insertsDone(page, 1)
 
   // The first fill-in is selected.
@@ -76,7 +74,6 @@ test('typing replaces a fill-in with plain text, and F9 moves to the next one', 
   await focusAt(page, frame, 0, 0)
   await selectFp(page, '7.15.aia', '07-15-aia')
   await insertSelected(page)
-  await page.getByRole('button', { name: /only$/ }).click()
   await insertsDone(page, 1)
   await expect.poll(async () => (await selectedFillin(frame))?.result).toBe('[ 1 ]')
 
@@ -97,7 +94,6 @@ test('a click on a fill-in selects all of it, and typing replaces it with plain 
   await focusAt(page, frame, 0, 0)
   await selectFp(page, '7.15.aia', '07-15-aia')
   await insertSelected(page)
-  await page.getByRole('button', { name: /only$/ }).click()
   await insertsDone(page, 1)
   await expect.poll(async () => (await selectedFillin(frame))?.result).toBe('[ 1 ]')
 
@@ -136,7 +132,6 @@ test('F10 selects the next fill-in and asks for it with its prompt', async ({ pa
   await focusAt(page, frame, 0, 0)
   await selectFp(page, '7.15.aia', '07-15-aia')
   await insertSelected(page)
-  await page.getByRole('button', { name: /only$/ }).click()
   await insertsDone(page, 1)
   await expect.poll(async () => (await selectedFillin(frame))?.result).toBe('[ 1 ]')
   const first = async () => (await blocks(frame))[0].text ?? ''
@@ -165,17 +160,17 @@ test('F10 selects the next fill-in and asks for it with its prompt', async ({ pa
   expect((await blocks(frame)).map((b) => b.text).join('\n')).not.toContain('[ 3 ]')
 })
 
-test('one insert undoes with Undo, and the prerequisite dialog can insert everything', async ({ page }) => {
+test('Insert puts in only the form paragraph clicked, with no dialog, and one Undo takes it out', async ({ page }) => {
   const frame = await openApp(page)
   await focusAt(page, frame, 0, 0)
-  await selectFp(page, '7.15.aia', '07-15-aia')
+  // 7.21.aia's notes ask for 7.03.aia and 7.20.aia or 7.103: none of them goes in.
+  await selectFp(page, '7.21.aia', '07-21-aia')
   await insertSelected(page)
-  await page.getByRole('button', { name: /Insert all/ }).click()
   await insertsDone(page, 1)
-  const names = (await bookmarkNames(frame)).filter((n) => n.startsWith('FP_'))
-  expect(names).toEqual(['FP_07_03_AIA', 'FP_07_06', 'FP_07_15_AIA'])
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  expect((await bookmarkNames(frame)).filter((n) => n.startsWith('FP_') || n.startsWith('HEADING_'))).toEqual(['FP_07_21_AIA'])
 
-  // One Cmd/Ctrl+Z removes the whole insert (the paste and the first paragraph's formatting).
+  // One Cmd/Ctrl+Z removes the whole insert.
   await focusAt(page, frame, 0, 0)
   await page.keyboard.press(`${mod}+z`)
   await expect.poll(async () => (await bookmarkNames(frame)).filter((n) => n.startsWith('FP_'))).toEqual([])

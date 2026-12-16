@@ -7,28 +7,15 @@ import { CATEGORIES_AIA } from './categories-aia'
 import { ALPHABETICAL } from './alphabetical'
 import { SUBJECT } from './subject'
 
-interface PendingInsert {
-  paragraph: FormParagraph
-  missingHeaders: string[]      // prerequisite FP ids not yet in the document
-  missingChoices: string[]      // "either … or …" prerequisite notes with none of their FPs present
-  missingHeading?: string       // parent section heading label not yet in doc
-}
-
 // ─── Panel root ───────────────────────────────────────────────────────────────
 
-/** What's already in the document, for the prerequisite check. */
-export interface DocSnapshot {
-  /** A form paragraph with this id (or id prefix, e.g. "7.03" for 7.03.aia) is in the document. */
-  hasFp(id: string): boolean
-  /** A paragraph with exactly this text (a section heading) is in the document. */
-  hasHeading(label: string): boolean
-}
-
-/** What the panel needs from the document editor to insert form paragraphs. */
+/**
+ * What the panel needs from the document editor to insert form paragraphs. A click inserts the
+ * form paragraph or heading clicked, and only it, at the caret (one undo step). The prerequisite
+ * check and its dialog are parked: docs/parked/fp-prerequisites/.
+ */
 export interface FpInserter {
-  snapshot(): Promise<DocSnapshot>
-  /** Insert these, in order, at the cursor (one undo step). */
-  insert(items: InsertItem[]): Promise<void>
+  insert(item: InsertItem): Promise<void>
 }
 
 interface FormParagraphPanelProps {
@@ -42,77 +29,38 @@ export function FormParagraphPanel({ regime, inserter }: FormParagraphPanelProps
     useFormParagraphs()
 
   const [tab, setTab] = useState<'chapters' | 'categories' | 'alphabetical' | 'subject'>('chapters')
-  const [pendingInsert, setPendingInsert] = useState<PendingInsert | null>(null)
   const [selectedHeading, setSelectedHeading] = useState<{ id: string; label: string } | null>(null)
-  const [selectedParagraphHeading, setSelectedParagraphHeading] = useState<string | undefined>()
 
   const [busy, setBusy] = useState(false)
   // Completed inserts (exposed as data-inserts, so tests can wait for one to finish).
   const [inserts, setInserts] = useState(0)
 
-  const run = async (items: InsertItem[]) => {
+  const run = async (item: InsertItem) => {
     if (!inserter || busy) return
     setBusy(true)
     try {
-      await inserter.insert(items)
+      await inserter.insert(item)
     } finally {
       setBusy(false)
       setInserts((n) => n + 1)
     }
   }
 
-  const handleInsert = async (paragraph: FormParagraph, parentHeading?: string) => {
-    if (!inserter || busy) return
-    const doc = await inserter.snapshot()
-    const required = paragraph.prerequisites.filter((r) => !r.alternatives)
-    const missingHeaders = [...new Set(required.flatMap((r) => r.ids))].filter((id) => !doc.hasFp(id))
-    const missingChoices = paragraph.prerequisites
-      .filter((r) => r.alternatives && !r.ids.some((id) => doc.hasFp(id)))
-      .map((r) => r.note)
-    const missingHeading = parentHeading && !doc.hasHeading(parentHeading) ? parentHeading : undefined
-    if (missingHeaders.length > 0 || missingChoices.length > 0 || missingHeading) {
-      setPendingInsert({ paragraph, missingHeaders, missingChoices, missingHeading })
-      return
-    }
-    await run([{ kind: 'fp', paragraph }])
-  }
-
-  const handleInsertHeading = (label: string) => run([{ kind: 'heading', label }])
-
-  const handleInsertAll = async () => {
-    if (!pendingInsert) return
-    const items: InsertItem[] = []
-    if (pendingInsert.missingHeading) items.push({ kind: 'heading', label: pendingInsert.missingHeading })
-    for (const id of pendingInsert.missingHeaders) {
-      const headerFP = index?.byId.get(id)
-      if (headerFP) items.push({ kind: 'fp', paragraph: headerFP })
-    }
-    items.push({ kind: 'fp', paragraph: pendingInsert.paragraph })
-    setPendingInsert(null)
-    await run(items)
-  }
-
-  const handleInsertAnyway = async () => {
-    if (!pendingInsert) return
-    const paragraph = pendingInsert.paragraph
-    setPendingInsert(null)
-    await run([{ kind: 'fp', paragraph }])
-  }
+  const handleInsert = (paragraph: FormParagraph) => run({ kind: 'fp', paragraph })
+  const handleInsertHeading = (label: string) => run({ kind: 'heading', label })
 
   const actions: NodeActions = {
     selectedId: selectedParagraph?.id ?? null,
     selectedHeadingId: selectedHeading?.id ?? null,
-    onSelect: (p, parentHeading) => {
+    onSelect: (p) => {
       setSelectedParagraph(p)
-      setSelectedParagraphHeading(p ? parentHeading : undefined)
       if (p) setSelectedHeading(null)
     },
     onSelectHeading: (id, label) => {
       setSelectedHeading({ id, label })
       setSelectedParagraph(null)
-      setSelectedParagraphHeading(undefined)
     },
-    onInsert: (p, heading) => void handleInsert(p, heading),
+    onInsert: (p) => void handleInsert(p),
     onInsertHeading: (label) => void handleInsertHeading(label),
     byId: index?.byId ?? new Map(),
     sourceDate: index?.source.lastModified.split(' ')[0] ?? '',
@@ -216,7 +164,7 @@ export function FormParagraphPanel({ regime, inserter }: FormParagraphPanelProps
             disabled={!inserter || busy || (!selectedParagraph && !selectedHeading)}
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => {
-              if (selectedParagraph) void handleInsert(selectedParagraph, selectedParagraphHeading)
+              if (selectedParagraph) void handleInsert(selectedParagraph)
               else if (selectedHeading) void handleInsertHeading(selectedHeading.label)
             }}
             className="w-full rounded bg-blue-600 py-1.5 text-xs font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-gray-200 disabled:text-gray-400"
@@ -234,75 +182,6 @@ export function FormParagraphPanel({ regime, inserter }: FormParagraphPanelProps
         </div>
       </div>
 
-      {pendingInsert && (() => {
-        const resolvedFPs = pendingInsert.missingHeaders.map(
-          (id) => index?.byId.get(id) ?? { id, title: 'Not in the current MPEP' },
-        )
-        const hasMultiple =
-          resolvedFPs.length + pendingInsert.missingChoices.length + (pendingInsert.missingHeading ? 1 : 0) > 1
-        return (
-          <div
-            className="oa-ui fixed inset-0 z-50 flex items-center justify-center bg-black/40"
-            role="dialog"
-            aria-modal="true"
-          >
-            <div className="w-full max-w-md rounded-lg bg-white p-6 shadow-xl">
-              <h2 className="mb-2 text-base font-semibold text-gray-900">
-                {hasMultiple ? 'Prerequisites missing' : 'Prerequisite missing'}
-              </h2>
-              <p className="mb-3 text-sm text-gray-600">
-                Before inserting{' '}
-                <strong>¶ {pendingInsert.paragraph.id}</strong>{' '}
-                ("{pendingInsert.paragraph.title}"), add{' '}
-                {hasMultiple ? 'these' : 'this'} to your document first:
-              </p>
-              <ul className="mb-4 space-y-1">
-                {pendingInsert.missingHeading && (
-                  <li className="text-sm">
-                    Section heading: <strong>"{pendingInsert.missingHeading}"</strong>
-                  </li>
-                )}
-                {resolvedFPs.map((fp) => (
-                  <li key={fp.id} className="text-sm">
-                    <strong>¶ {fp.id}</strong> — {fp.title}
-                  </li>
-                ))}
-                {pendingInsert.missingChoices.map((note) => (
-                  <li key={note} className="text-sm text-gray-700">
-                    One of: <em>{note}</em>
-                  </li>
-                ))}
-              </ul>
-              <div className="flex flex-col gap-2">
-                <button
-                  type="button"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => void handleInsertAll()}
-                  className="rounded bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700"
-                >
-                  Insert {hasMultiple ? 'all' : 'it'} + ¶ {pendingInsert.paragraph.id}
-                </button>
-                <button
-                  type="button"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => void handleInsertAnyway()}
-                  className="rounded border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
-                >
-                  Insert ¶ {pendingInsert.paragraph.id} only
-                </button>
-                <button
-                  type="button"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => setPendingInsert(null)}
-                  className="rounded px-3 py-2 text-sm text-gray-500 hover:text-gray-700"
-                >
-                  Cancel
-                </button>
-              </div>
-            </div>
-          </div>
-        )
-      })()}
     </>
   )
 }
@@ -312,9 +191,9 @@ export function FormParagraphPanel({ regime, inserter }: FormParagraphPanelProps
 interface NodeActions {
   selectedId: string | null
   selectedHeadingId: string | null
-  onSelect: (p: FormParagraph | null, parentHeading?: string) => void
+  onSelect: (p: FormParagraph | null) => void
   onSelectHeading: (id: string, label: string) => void
-  onInsert: (p: FormParagraph, parentHeading?: string) => void
+  onInsert: (p: FormParagraph) => void
   onInsertHeading: (label: string) => void
   /** Loaded form paragraphs by id (empty while loading). */
   byId: Map<string, FormParagraph>
@@ -463,7 +342,6 @@ function CatSectionRoot({ node, ...actions }: { node: CatNode } & NodeActions) {
                 <CatNodeRenderer
                   key={child.id}
                   node={child}
-                  parentHeading={undefined}
                   {...actions}
                 />
               ))
@@ -477,12 +355,10 @@ function CatSectionRoot({ node, ...actions }: { node: CatNode } & NodeActions) {
 
 function CatNodeRenderer({
   node,
-  parentHeading,
   ...actions
-}: { node: CatNode; parentHeading?: string } & NodeActions) {
+}: { node: CatNode } & NodeActions) {
   const hasChildren = (node.children?.length ?? 0) > 0
   const fp = node.fpId ? actions.byId.get(node.fpId) : undefined
-  const childHeading = node.isHeading ? node.label : parentHeading
   const isSelectedHeading = node.isHeading && actions.selectedHeadingId === node.id
 
   // FP leaf (no children)
@@ -491,8 +367,8 @@ function CatNodeRenderer({
     return (
       <li
         className={isSelected ? 'fp-selected' : undefined}
-        onClick={() => actions.onSelect(isSelected ? null : fp, parentHeading)}
-        onDoubleClick={() => { actions.onSelect(fp, parentHeading); actions.onInsert(fp, parentHeading) }}
+        onClick={() => actions.onSelect(isSelected ? null : fp)}
+        onDoubleClick={() => { actions.onSelect(fp); actions.onInsert(fp) }}
         style={{ cursor: 'pointer' }}
       >
         <FpLabel fp={fp} />
@@ -508,11 +384,11 @@ function CatNodeRenderer({
         <details>
           <summary
             className={isSelected ? 'fp-selected' : undefined}
-            onClick={() => actions.onSelect(isSelected ? null : fp, parentHeading)}
+            onClick={() => actions.onSelect(isSelected ? null : fp)}
             onDoubleClick={(e) => {
               e.preventDefault()
-              actions.onSelect(fp, parentHeading)
-              actions.onInsert(fp, parentHeading)
+              actions.onSelect(fp)
+              actions.onInsert(fp)
             }}
           >
             <FpLabel fp={fp} />
@@ -522,7 +398,6 @@ function CatNodeRenderer({
               <CatNodeRenderer
                 key={child.id}
                 node={child}
-                parentHeading={childHeading}
                 {...actions}
               />
             ))}
@@ -549,7 +424,7 @@ function CatNodeRenderer({
           <summary aria-disabled="true">{label}</summary>
           <ul>
             {node.children!.map((child) => (
-              <CatNodeRenderer key={child.id} node={child} parentHeading={childHeading} {...actions} />
+              <CatNodeRenderer key={child.id} node={child} {...actions} />
             ))}
           </ul>
         </details>
@@ -579,7 +454,6 @@ function CatNodeRenderer({
               <CatNodeRenderer
                 key={child.id}
                 node={child}
-                parentHeading={childHeading}
                 {...actions}
               />
             ))}

@@ -51,13 +51,27 @@ export interface FpField {
   fromNote: boolean
 }
 
+/**
+ * One requirement from an examiner note ("must be preceded by …"). A note can give several
+ * ("14.24 or 14.25 AND 14.26" is a choice of 14.24 or 14.25, and 14.26).
+ */
 export interface FpPrereq {
   /** The note item it came from. */
   note: string
-  /** Linked form paragraph ids, in note order. */
+  /** Every form paragraph in `options`, in note order. */
   ids: string[]
-  /** The note offers a choice ("either … or …"), so not every id is required. */
+  /**
+   * Ways to meet it, each a set of form paragraphs that together do: one option is required as
+   * is; several ("either 7.07.aia and 7.08.aia, or 7.103") are a choice of one.
+   */
+  options: string[][]
+  /** The note offers a choice (`options.length > 1`). */
   alternatives: boolean
+  /**
+   * Required only in some cases: the note's condition, e.g. "For applications claiming priority
+   * to, or the benefit of, an application filed before March 16, 2013".
+   */
+  when?: string
 }
 
 export interface FormParagraphData {

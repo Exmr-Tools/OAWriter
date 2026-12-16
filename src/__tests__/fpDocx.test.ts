@@ -64,7 +64,7 @@ describe('fragmentBody', () => {
     const body = fragmentBody([{ kind: 'fp', paragraph: fp('12.256') }])
     const quote = body.paragraphs.find((p) => p.includes('<w:ind w:left="720" w:right="720"/>'))
     expect(quote).toBeDefined()
-    expect(quote).toContain('<w:spacing w:line="240" w:lineRule="auto"/>')
+    expect(quote).toContain('<w:spacing w:after="240" w:line="240" w:lineRule="auto"/>') // 12 pt after each quote paragraph
     // The bookmark spans the form paragraph: start in the first paragraph, end in the last.
     expect(body.paragraphs[0]).toContain('w:name="FP_12_256"')
     expect(body.paragraphs.at(-1)).toContain('<w:bookmarkEnd w:id="1"/>')
@@ -144,7 +144,8 @@ describe('fragmentBody', () => {
 describe('blockParaProps', () => {
   it('mirrors blockPPr for re-applying the first paragraph', () => {
     expect(blockParaProps('para')).toMatchObject({ indentFirst: 36, lineSpacing: { rule: 'multiple', value: 2 }, numbering: { num: 0 } })
-    expect(blockParaProps('quote')).toMatchObject({ indentLeft: 36, indentRight: 36, lineSpacing: { value: 1 } })
+    expect(blockParaProps('quote')).toMatchObject({ indentLeft: 36, indentRight: 36, spaceAfter: 12, lineSpacing: { value: 1 } })
+    expect(blockParaProps('para')).toMatchObject({ spaceAfter: 0 })
     expect(blockParaProps('heading')).toMatchObject({ align: 'center', keepNext: true })
   })
 })

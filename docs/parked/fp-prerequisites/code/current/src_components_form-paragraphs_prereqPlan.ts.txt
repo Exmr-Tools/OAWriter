@@ -1,0 +1,92 @@
+// What inserting a form paragraph needs first: its examiner note's prerequisites that the document
+// doesn't have yet, followed down (a chosen prerequisite's own prerequisites come before it).
+import type { FormParagraph, FpPrereq } from '@/types/formParagraph'
+
+/** One prerequisite not yet met, as the dialog shows it. */
+export interface PrereqNeed {
+  /** Stable across re-plans: "<form paragraph id>#<prerequisite index>". */
+  key: string
+  /** The form paragraph whose note asks for it. */
+  for: string
+  note: string
+  /** Ways to meet it (one: required as is; several: a choice). */
+  options: string[][]
+  /** The option that will be inserted. */
+  picked: number
+  /** Required only in this case; such a need is off until the examiner turns it on. */
+  when?: string
+  /** Whether it will be inserted. */
+  on: boolean
+}
+
+export interface PrereqPlan {
+  needs: PrereqNeed[]
+  /** Form paragraph ids to insert before the paragraph, in order. */
+  insert: string[]
+}
+
+export interface PlanInput {
+  paragraph: FormParagraph
+  byId: Map<string, FormParagraph>
+  /** The document already has this form paragraph. */
+  has: (id: string) => boolean
+  /** The examiner's picks, by need key. */
+  picks?: Record<string, number>
+  /** Conditional needs the examiner turned on, by need key. */
+  on?: Record<string, boolean>
+}
+
+/** The option to offer first: the one the document has most of already; else the note's first. */
+function defaultPick(r: FpPrereq, present: (id: string) => boolean): number {
+  let best = 0
+  let bestCount = -1
+  r.options.forEach((o, i) => {
+    const n = o.filter(present).length
+    if (n > bestCount) [best, bestCount] = [i, n]
+  })
+  return best
+}
+
+export function planPrereqs({ paragraph, byId, has, picks = {}, on = {} }: PlanInput): PrereqPlan {
+  const needs: PrereqNeed[] = []
+  const insert: string[] = []
+  const planned = new Set<string>()
+  const visiting = new Set<string>()
+  const present = (id: string) => has(id) || planned.has(id)
+
+  const add = (id: string) => {
+    if (present(id) || visiting.has(id)) return
+    const fp = byId.get(id)
+    if (fp) visit(fp)
+    planned.add(id)
+    insert.push(id)
+  }
+
+  const visit = (fp: FormParagraph) => {
+    visiting.add(fp.id)
+    fp.prerequisites.forEach((r, i) => {
+      // Met if every form paragraph of one option is there.
+      if (r.options.some((o) => o.every(present))) return
+      // Asked for already (7.06 by both 7.15.aia and 7.07.aia): show it once.
+      const same = JSON.stringify([r.options, r.when ?? ''])
+      if (needs.some((n) => JSON.stringify([n.options, n.when ?? '']) === same)) return
+      const key = `${fp.id}#${i}`
+      const pick = picks[key]
+      const need: PrereqNeed = {
+        key,
+        for: fp.id,
+        note: r.note,
+        options: r.options,
+        picked: pick !== undefined && pick < r.options.length ? pick : defaultPick(r, present),
+        ...(r.when ? { when: r.when } : {}),
+        on: r.when ? !!on[key] : true,
+      }
+      needs.push(need)
+      if (need.on) for (const id of r.options[need.picked]) add(id)
+    })
+    visiting.delete(fp.id)
+  }
+
+  visit(paragraph)
+  return { needs, insert }
+}

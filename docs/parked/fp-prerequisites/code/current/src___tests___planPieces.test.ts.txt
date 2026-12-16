@@ -1,0 +1,76 @@
+import { planPieces } from '@/editor/docEditor'
+
+const doc = (...texts: string[]) => texts.map((text) => ({ text }))
+const table = { type: 'table' }
+/** The document after the plan: each piece's paragraphs as "k" (piece k), lines left as they were. */
+function after(blocks: { text?: string; type?: string }[], plan: ReturnType<typeof planPieces>, sizes: number[]): string[] {
+  const out: string[] = blocks.map((b) => (b.type === 'table' ? '<table>' : (b.text ?? '')))
+  for (const s of plan.steps) {
+    if (s.newLineAfter !== null) out.splice(s.newLineAfter + 1, 0, '')
+    out.splice(s.at, s.replaceBlank ? 1 : 0, ...Array.from({ length: sizes[s.piece] }, () => `${s.piece}`))
+  }
+  return out
+}
+
+describe('planPieces', () => {
+  it('on an empty line takes its place: no empty (numbered) line is left below', () => {
+    // A new AIA document: the caret on the empty line under 7.03.aia.
+    const blocks = doc('DETAILED ACTION', 'Notice', '7.03.aia', '')
+    const p = planPieces(blocks, 3, [{ paragraphs: 3, at: 'caret' }])
+    expect(p.steps).toEqual([{ piece: 0, newLineAfter: null, at: 3, replaceBlank: true }])
+    expect(after(blocks, p, [3])).toEqual(['DETAILED ACTION', 'Notice', '7.03.aia', '0', '0', '0'])
+    expect(p.caret).toBe(5) // at the end of the insert's last paragraph
+  })
+
+  it('in front of the next paragraph when the caret line has text; at the end, on a line added and taken', () => {
+    expect(after(doc('One', 'Two'), planPieces(doc('One', 'Two'), 0, [{ paragraphs: 1, at: 'caret' }]), [1])).toEqual(['One', '0', 'Two'])
+    const p = planPieces(doc('One', 'Two'), 1, [{ paragraphs: 2, at: 'caret' }])
+    expect(p.steps).toEqual([{ piece: 0, newLineAfter: 1, at: 2, replaceBlank: true }])
+    expect(after(doc('One', 'Two'), p, [2])).toEqual(['One', 'Two', '0', '0'])
+  })
+
+  it('an anchored piece above the caret: the caret piece allows for it', () => {
+    // Status section in front of One; the caret on Two, the last line.
+    const blocks = doc('DETAILED ACTION', 'Notice', 'One', 'Two')
+    const p = planPieces(blocks, 3, [
+      { paragraphs: 1, at: { before: 2 } },
+      { paragraphs: 2, at: 'caret' },
+    ])
+    expect(after(blocks, p, [1, 2])).toEqual(['DETAILED ACTION', 'Notice', '0', 'One', 'Two', '1', '1'])
+    expect(p.starts).toEqual([2, 5])
+    expect(p.caret).toBe(6)
+  })
+
+  it('in a blank document both go in, in list order, and no empty line is left', () => {
+    const p = planPieces(doc(''), 0, [
+      { paragraphs: 3, at: { before: 0 } },
+      { paragraphs: 2, at: 'caret' },
+    ])
+    expect(after(doc(''), p, [3, 2])).toEqual(['0', '0', '0', '1', '1'])
+    expect(p.starts).toEqual([0, 3])
+  })
+
+  it('a later piece on the same line never takes the place of the user’s own empty line below', () => {
+    const blocks = doc('', '', 'Text')
+    const p = planPieces(blocks, 0, [
+      { paragraphs: 1, at: { before: 0 } },
+      { paragraphs: 1, at: 'caret' },
+    ])
+    expect(after(blocks, p, [1, 1])).toEqual(['0', '1', '', 'Text'])
+  })
+
+  it('an empty line that is not the landing stays', () => {
+    const blocks = doc('One', '', 'Two')
+    expect(after(blocks, planPieces(blocks, 2, [{ paragraphs: 1, at: { before: 2 } }]), [1])).toEqual(['One', '', '0', 'Two'])
+  })
+
+  it('in front of a table: a line added for it; a table at the very start is refused', () => {
+    const blocks = [...doc('One'), table]
+    expect(after(blocks, planPieces(blocks, 0, [{ paragraphs: 1, at: 'caret' }]), [1])).toEqual(['One', '0', '<table>'])
+    expect(() => planPieces([table], 0, [{ paragraphs: 1, at: { before: 0 } }])).toThrow(/table/)
+  })
+
+  it('allows one caret piece', () => {
+    expect(() => planPieces(doc(''), 0, [{ paragraphs: 1, at: 'caret' }, { paragraphs: 1, at: 'caret' }])).toThrow()
+  })
+})

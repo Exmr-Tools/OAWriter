@@ -230,21 +230,108 @@ function withoutFollowedBy(text: string): string {
   return out
 }
 
-/** Whether `text` names form paragraph `id` (7.12 isn't named by 7.122). */
-function names(text: string, id: string): boolean {
-  return new RegExp(`(?<![\\d.])${id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?!\\d)`, 'i').test(text)
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/** Blank (keep positions) every match of `re` in `text`. */
+const blank = (text: string, re: RegExp) => text.replace(re, (m) => ' '.repeat(m.length))
+
+/** Where each linked form paragraph is named in `text`, in order. */
+function namedAt(text: string, links: string[]): { id: string; at: number; end: number }[] {
+  const found: { id: string; at: number; end: number }[] = []
+  for (const id of new Set(links)) {
+    const re = new RegExp(`(?<![\\d.])${escapeRe(id)}(?![\\d]|\\.\\d|\\.[a-z])`, 'gi')
+    for (const m of text.matchAll(re)) found.push({ id, at: m.index!, end: m.index! + m[0].length })
+  }
+  // "7.03" inside "7.03.aia" when both are linked: keep the longer.
+  return found
+    .filter((f) => !found.some((g) => g !== f && g.at <= f.at && g.end >= f.end && g.end - g.at > f.end - f.at))
+    .sort((a, b) => a.at - b.at)
+}
+
+/**
+ * The prerequisites one "must be preceded by …" clause names, as groups that are each required,
+ * every group a list of options (one option: required as is; several: the examiner picks one).
+ *   "7.20.aia or 7.103"                       → [[7.20.aia], [7.103]]
+ *   "either 7.07.aia and 7.08.aia or by 7.103" → [[7.07.aia, 7.08.aia], [7.103]]
+ *   "14.24 or 14.25 AND 14.26"                → [[14.24], [14.25]] and [[14.26]]
+ *   "7.30.02 or 7.103 and 7.34.01"            → [[7.30.02], [7.103]] and [[7.34.01]]
+ */
+export function optionGroups(clause: string, links: string[]): string[][][] {
+  const ids = namedAt(clause, links)
+  if (ids.length === 0) return []
+  // How each id joins the one before it.
+  type Join = 'group' | 'looseOr' | 'or' | 'and' | 'comma'
+  const joins: Join[] = ids.map((f, i) => {
+    if (i === 0) return 'comma'
+    const between = clause.slice(ids[i - 1].end, f.at)
+    if (/\bAND\b|\band then\b/.test(between)) return 'group'
+    if (/\bor\b/i.test(between)) return /\bby\b|\bparagraphs?\b/i.test(between) ? 'looseOr' : 'or'
+    return /\band\b/i.test(between) ? 'and' : 'comma'
+  })
+  const groups: { id: string; join: Join }[][] = [[]]
+  ids.forEach((f, i) => {
+    if (joins[i] === 'group') groups.push([])
+    groups[groups.length - 1].push({ id: f.id, join: joins[i] })
+  })
+  const uniq = (xs: string[]) => [...new Set(xs)]
+  return groups.flatMap((g): string[][][] => {
+    // "either A and B, or by C": the "or by" splits options, each all of its ids.
+    if (g.some((x) => x.join === 'looseOr')) {
+      const options: string[][] = [[]]
+      g.forEach((x, i) => (i > 0 && x.join === 'looseOr' ? options.push([x.id]) : options[options.length - 1].push(x.id)))
+      return [options.map(uniq)]
+    }
+    if (g.some((x) => x.join === 'or')) {
+      // "A, B, or C": any one of them.
+      if (!g.some((x) => x.join === 'and')) return [uniq(g.map((x) => x.id)).map((id) => [id])]
+      // "A or B and C": "or" binds tighter, so a choice of A or B, and C.
+      const parts: string[][] = []
+      g.forEach((x) => (x.join === 'or' ? parts[parts.length - 1].push(x.id) : parts.push([x.id])))
+      return parts.map((p) => uniq(p).map((id) => [id]))
+    }
+    return [[uniq(g.map((x) => x.id))]]
+  })
+}
+
+/**
+ * The sentences of a note item that say this form paragraph must come after others, each with
+ * the clause naming them and the condition it holds under, if any.
+ */
+function prereqClauses(text: string): { clause: string; when?: string }[] {
+  // Sentences end at ". " before a capital (ids like "7.03.aia" have no space after their dots).
+  const sentences = stripItemNumber(text).split(/(?<=\.)\s+(?=[A-Z(])/)
+  const out: { clause: string; when?: string }[] = []
+  for (const s of sentences) {
+    const m = PREREQ_RE.exec(s)
+    if (!m) continue
+    let clause = withoutFollowedBy(s.slice(m.index + m[0].length))
+    clause = blank(clause, /\([^()]*\)/g) // asides: "(to set forth … 112(f) or pre-AIA …)"
+    clause = blank(clause, /\bmay (?:also )?be used\b.*$/i) // optional companions
+    clause = blank(clause, /\bone or more of\b[^,;]*(?:as appropriate)?/gi) // "one or more of 7.08 to 7.14 as appropriate"
+    clause = blank(clause, /\S+,?\s+if appropriate\b/gi) // "7.30.06, if appropriate"
+    clause = clause.replace(/\band\/or\b/gi, 'and   ')
+    // "For applications claiming priority …, this form paragraph must be preceded by": a condition.
+    const lead = s.slice(0, m.index).match(/^(.*?)\s*(?:this (?:form )?paragraph|it)\s+(?:\w+\s+){0,3}$/i)?.[1]
+    const when = /^this (?:form )?paragraph\b/i.test(lead ?? '') ? undefined : lead?.replace(/(?:,|\s+and)+$/, '').trim() || undefined
+    out.push({ clause, ...(when ? { when } : {}) })
+  }
+  return out
 }
 
 function prerequisitesFrom(noteItems: { text: string; links: string[] }[]): FpPrereq[] {
   return noteItems
-    .filter((i) => PREREQ_RE.test(i.text) && i.links.length)
-    .map((i) => {
-      const before = withoutFollowedBy(i.text)
-      // A link whose form paragraph is named only in a "followed by" clause isn't a prerequisite.
-      const ids = [...new Set(i.links)].filter((id) => !names(i.text, id) || names(before, id))
-      return { note: i.text, ids, alternatives: /\beither\b|\bor by\b|\bor form paragraphs?\b|\bor\s+\d/i.test(before) }
-    })
-    .filter((r) => r.ids.length > 0)
+    .filter((i) => i.links.length && PREREQ_RE.test(i.text))
+    .flatMap((i) =>
+      prereqClauses(i.text).flatMap(({ clause, when }) =>
+        optionGroups(clause, i.links).map((options) => ({
+          note: i.text,
+          ids: [...new Set(options.flat())],
+          options,
+          alternatives: options.length > 1,
+          ...(when ? { when } : {}),
+        })),
+      ),
+    )
 }
 
 // ── Page → paragraphs ─────────────────────────────────────────────────────────────────────────

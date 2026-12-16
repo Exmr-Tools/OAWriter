@@ -20,12 +20,14 @@ export interface DocEditor {
   /** Run a WordCraft command. */
   execute<T = unknown>(command: string, params?: Record<string, unknown>): Promise<T>
   /**
-   * Paste the paragraphs of a .docx (all but its last, empty one) at the caret: on the caret's line if
-   * it's empty, else after the caret's paragraph. Inserted into a list (an empty numbered line, or
-   * after a numbered paragraph, looking past headings and empty lines), its body paragraphs continue
-   * that list. Returns the first inserted paragraph's index.
+   * The one way content goes into the document, at the caret (see planInsert). Reads the document
+   * once, has `build` make the .docx (avoiding the document's bookmark names, `taken`), and pastes
+   * its paragraphs (all but the .docx's last, empty one) in one undo step. Inserted into a list (an
+   * empty numbered line, or after a numbered paragraph, looking past headings and empty lines), its
+   * body paragraphs continue it. The caret ends at the end of the insert. Returns where it went (null
+   * when `build` made nothing).
    */
-  insertDocx(bytes: Uint8Array, options: InsertDocxOptions): Promise<number>
+  insertDocx(build: (taken: string[]) => BuiltInsert | null): Promise<Inserted | null>
   /**
    * Select the next (or previous) FILLIN field, wrapping around (not within `within`'s paragraphs); null
    * when there are none. Typing then replaces it with plain (not bold) text (our WordCraft copy does both).
@@ -70,17 +72,75 @@ export interface OutlineInfo {
   caret: number | null
 }
 
-export interface InsertDocxOptions {
+export interface BuiltInsert {
+  bytes: Uint8Array
   /** How many paragraphs the .docx has before its final empty one. */
   paragraphs: number
   /** Each paragraph's kind (fpDocx FragmentBody.kinds): the 'para' ones are numbered in a list. */
   kinds?: string[]
-  /**
-   * Leave the caret on the line below the insert (when there's nothing to fill in), formatted as a
-   * body paragraph with these properties: an empty line there is used, else one is added. In a list
-   * it continues the list, as the insert's body paragraphs do.
-   */
-  caretBelow?: Record<string, unknown>
+}
+
+export interface Inserted {
+  /** Its first paragraph. */
+  start: number
+  paragraphs: number
+}
+
+/** What planInsert needs of a body block. */
+export interface PlanBlock {
+  type?: string
+  text?: string
+}
+
+export interface InsertPlan {
+  /** First add an empty line after this paragraph (at the end, or in front of a table). */
+  newLineAfter: number | null
+  /** The paragraph it goes in front of, or onto (replaceBlank); also its first paragraph once in. */
+  at: number
+  /** It lands on an empty line and takes its place: no empty (numbered) line is left below. */
+  replaceBlank: boolean
+  /** The caret ends at the end of this paragraph: the insert's last. */
+  caret: number
+}
+
+/**
+ * Where an insert at the caret goes. Pure: `blocks` is the body now, `caret` the caret's paragraph.
+ * - On the caret's line if it's empty, else in front of the paragraph after it.
+ * - Landing on an empty line, it takes the line's place.
+ * - At the end, or in front of a table, an empty line is added for it first, and it takes that.
+ */
+export function planInsert(blocks: PlanBlock[], caret: number, paragraphs: number): InsertPlan {
+  const blank = (n: number) => n < blocks.length && blocks[n].type !== 'table' && (blocks[n].text ?? '') === ''
+  const at = blank(caret) ? caret : caret + 1
+  const newLine = at >= blocks.length || blocks[at].type === 'table'
+  return { newLineAfter: newLine ? at - 1 : null, at, replaceBlank: newLine || blank(at), caret: at + Math.max(paragraphs, 1) - 1 }
+}
+
+/**
+ * The paragraph whose list an insert landing in front of paragraph `at` continues, when WordCraft
+ * can't tell on its own: the nearest paragraph above with text is an unnumbered part of a form
+ * paragraph (7.23.aia's own "1."–"4." items, 7.20.aia's statute quote, 7.30.05's (A)–(C)) whose form
+ * paragraph is in a list. Then it's that form paragraph's first numbered paragraph. Otherwise null,
+ * and WordCraft finds the list (an empty numbered landing line, the paragraph above, …). A form
+ * paragraph is the paragraphs from its FP_ bookmark's start to its end.
+ */
+export function listAnchor(blocks: NumBlock[], at: number): number | null {
+  const bookmarks = (b: NumBlock | undefined, type: string) =>
+    (b?.objects ?? []).flatMap((o) => (o.type === type && o.name?.startsWith('FP_') ? [o.name] : []))
+  let j = at - 1
+  while (j >= 0 && blocks[j].type !== 'table' && (blocks[j].text ?? '') === '') j--
+  if (j < 0 || blocks[j].type === 'table' || blocks[j].list) return null
+  // The form paragraph around j: the nearest FP_ bookmark starting at or above it that ends at or below it.
+  for (let k = j; k >= 0; k--) {
+    for (const name of bookmarks(blocks[k], 'bookmarkStart')) {
+      let end = k
+      while (end < blocks.length && !bookmarks(blocks[end], 'bookmarkEnd').includes(name)) end++
+      if (end < j) continue
+      for (let i = k; i <= j; i++) if (blocks[i].list) return i
+      return null
+    }
+  }
+  return null
 }
 
 export interface Fillin {
@@ -281,37 +341,41 @@ export function mountDocEditor(container: HTMLElement, opts: DocEditorOptions): 
 
   type Command = [string, Record<string, unknown>?]
   const caretAt = (i: number, off = 0): Command => ['caret.set', { pos: { story: 'body', path: [i], off } }]
+  /** An offset past any paragraph's end: caret.set clamps it to the end. */
+  const END = 1_000_000_000
 
-  async function insertDocx(bytes: Uint8Array, { kinds, caretBelow }: InsertDocxOptions): Promise<number> {
+  async function insertDocx(build: (taken: string[]) => BuiltInsert | null): Promise<Inserted | null> {
     const sel = await execute<{ focus: Pos }>('document.selection')
     if (sel.focus.story !== 'body' || sel.focus.path.length !== 1) {
       throw new Error('Put the cursor on a line of the document body (not a header, footer or table) to insert.')
     }
+    // One reading of the document: the insert is built and placed from it.
     const blocks = await inspectBlocks()
-    const i = sel.focus.path[0]
-    const here = blocks[i]
-    const emptyHere = here?.type !== 'table' && (here?.text ?? '') === ''
-
-    // One oa.group: one undo step, one frame. On an empty line: insert there. Otherwise in front of
-    // the next paragraph, or on a new last line.
+    const taken = blocks.flatMap((b) => (b.objects ?? []).flatMap((o) => (o.type === 'bookmarkStart' && o.name ? [o.name] : [])))
+    const built = build(taken)
+    if (!built || built.paragraphs === 0) return null
+    const plan = planInsert(blocks, sel.focus.path[0] ?? 0, built.paragraphs)
+    const listOf = listAnchor(blocks, plan.at)
+    // WordCraft (Patent examiner numbering on) works out the list it goes into: its body paragraphs
+    // continue it; quotes, centered lines, headings and sub-items don't.
+    const continueList = bodyRuns(built.kinds ?? []).flatMap(([a, z]) => Array.from({ length: z - a }, (_, j) => a + j))
+    // One oa.group: one undo step, one frame.
     const commands: Command[] = []
-    let at = i
-    if (!emptyHere) {
-      const next = blocks[i + 1]
-      at = i + 1
-      if (!next || next.type === 'table') commands.push(caretAt(i, here?.len ?? 0), ['text.newParagraph'])
-    }
-    // WordCraft (Patent examiner numbering on) works out the list the insert goes into: the body
-    // paragraphs continue it; quotes, centered lines, headings and sub-items don't. With nothing to fill
-    // in, the caret goes to the line below, ready to type (numbered in a list).
-    const continueList = bodyRuns(kinds ?? []).flatMap(([a, z]) => Array.from({ length: z - a }, (_, k) => a + k))
-    commands.push(caretAt(at), [
+    if (plan.newLineAfter !== null) commands.push(caretAt(plan.newLineAfter, END), ['text.newParagraph'])
+    commands.push(caretAt(plan.at), [
       'oa.insertDocx',
-      { data: toBase64(bytes), name: `oawriter-insert-${++insertCount}.docx`, continueList, ...(caretBelow ? { caretBelow } : {}) },
+      {
+        data: toBase64(built.bytes),
+        name: `oawriter-insert-${++insertCount}.docx`,
+        continueList,
+        replaceBlank: plan.replaceBlank,
+        ...(listOf !== null ? { listOf } : {}),
+      },
     ])
-    if (!caretBelow) commands.push(caretAt(at))
+    // Ready to type at the end of what went in (Enter starts the next paragraph, numbered in a list).
+    commands.push(caretAt(plan.caret, END))
     await execute('oa.group', { label: 'Insert Form Paragraph', commands: commands.map(([id, params]) => ({ id, params: params ?? {} })) })
-    return at
+    return { start: plan.at, paragraphs: built.paragraphs }
   }
 
   return {
@@ -333,10 +397,12 @@ export function mountDocEditor(container: HTMLElement, opts: DocEditorOptions): 
       return { texts: doc.blocks.map((b) => b.text ?? ''), paragraphs: outlineParagraphs(doc.blocks), caret }
     },
 
-    insertDocx: (bytes, options) => serial(() => insertDocx(bytes, options)),
+    insertDocx: (build) => serial(() => insertDocx(build)),
 
     async nextFillin(back = false, within) {
       // One command in our WordCraft copy: skips other fields, wraps (not within an insert's paragraphs).
+      // Within an insert: from its start (the caret is left at its end), so its first fill-in comes first.
+      if (within && !back) await execute('caret.set', { pos: { story: 'body', path: [within.from], off: 0 } })
       const r = await execute<{ prompt: string; default: string; paragraph: number }>(
         back ? 'oa.previousFillin' : 'oa.nextFillin',
         within ? { from: within.from, to: within.to } : {},

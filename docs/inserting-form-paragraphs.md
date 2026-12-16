@@ -26,8 +26,9 @@ OAWriter's own panel already does all of this. When in doubt, the reference impl
    **F10** shows (§4, §5).
 4. Put the caret on the right line, then run **`oa.insertDocx`** with the .docx as base64, inside
    **`oa.group`** so the insert is one undo step (§6).
-5. If there are fill-ins, select the first one with **`oa.nextFillin`**. If not, the caret goes to the
-   line below (`caretBelow`) (§7).
+5. Landing on an empty line, pass **`replaceBlank`** so the insert takes its place: no empty
+   (numbered) line is left below it. The caret ends at the end of the insert. If there are
+   fill-ins, select the first one with **`oa.nextFillin`** (§7).
 
 From the web page, commands run through `window.wordcraft.execute(id, params)` in the editor's iframe.
 `DocEditor.execute` wraps it. A gadget inside WordCraft itself (Rust) runs the same commands with
@@ -63,7 +64,7 @@ this (`blockPPr` in `fpDocx.ts`):
 | Block | `<w:pPr>` |
 |---|---|
 | `para` (body text) | `<w:spacing w:line="480" w:lineRule="auto"/><w:ind w:firstLine="720"/>`: double-spaced, 0.5″ first-line indent. With `indentPt`, also `w:left` in twips (pt × 20). |
-| `quote` (statute) | `<w:spacing w:line="240" w:lineRule="auto"/><w:ind w:left="720" w:right="720"/>`: single-spaced, indented 0.5″ both sides |
+| `quote` (statute) | `<w:spacing w:after="240" w:line="240" w:lineRule="auto"/><w:ind w:left="720" w:right="720"/>`: single-spaced, indented 0.5″ both sides, 12 pt after each paragraph (2026-12-15: double-spaced text leaves a line's gap below it and a single-spaced quote doesn't, so without it the next paragraph, a quote part like (a)(2) or the next form paragraph, sits right against the quote) |
 | `center` | `<w:spacing w:line="480" w:lineRule="auto"/><w:jc w:val="center"/>` |
 | heading | `<w:keepNext/><w:spacing w:line="480" w:lineRule="auto"/><w:jc w:val="center"/>`, with its one run bold italic (`<w:b/><w:bCs/><w:i/><w:iCs/>`) |
 
@@ -120,11 +121,10 @@ Escape all text for XML (`&`, `<`, `>`, `"`) and keep `xml:space="preserve"` on 
 **Why they matter:**
 - They match what OACS writes, so the office action looks like an OACS one to tools that read the
   bookmarks.
-- OAWriter's prerequisite checks (`FormParagraph.prerequisites`: "must be preceded by …") find the
-  form paragraphs already inserted by their `FP_` bookmarks (`snapshot().hasFp` in `OAEditor.tsx`).
-  The pattern is the base name, optionally `_AIA` / `_FTI`, optionally `_2`, `_3`…, so keep exactly
-  that naming: "7.03" is satisfied by `FP_07_03_AIA_2`. (A missing section heading is found by the
-  heading's text, not its bookmark.)
+- OAWriter's prerequisite checks (parked 2026-12-15, `docs/parked/fp-prerequisites/`) found the
+  form paragraphs already inserted by their `FP_` bookmarks: the base name, optionally `_AIA` /
+  `_FTI`, optionally `_2`, `_3`…, so keep exactly that naming: "7.03" is satisfied by
+  `FP_07_03_AIA_2`.
 - WordCraft's Patent examiner numbering treats a paragraph with a `HEADING_` bookmark (or centered) as
   a heading: never numbered, and the count goes on past it.
 
@@ -204,9 +204,9 @@ await wordcraft.execute('oa.group', {
         data: base64,                          // the .docx's bytes, base64
         name: 'oawriter-insert-1.docx',        // optional; must end in .docx (it picks the reader)
         continueList: [1],                     // optional: inserted paragraphs (from 0) that join the list (§7)
-        caretBelow: { /* paragraph props */ }, // optional: leave the caret on the line below (§7)
+        replaceBlank: true,                    // optional: on an empty line, take its place (§7)
     } },
-    // (no caretBelow) { id: 'caret.set', params: { pos: { story: 'body', path: [at], off: 0 } } },
+    { id: 'caret.set', params: { pos: { story: 'body', path: [last], off: 1e9 } } }, // end of the insert
   ],
 })
 ```
@@ -225,19 +225,27 @@ With **Patent examiner numbering** on (File › Options › Proofing › AutoCor
 As You Type; OAWriter turns it on), an insert into a numbered list continues it.
 
 - **Which list:** WordCraft finds it itself. The caret's line if it's an empty numbered line, else the
-  nearest paragraph above with text, looking past empty lines and headings.
+  nearest paragraph above with text, looking past empty lines, headings and unnumbered indented
+  paragraphs (quotes). When that paragraph is an unnumbered part of a form paragraph in a list (inside
+  its `FP_` bookmark: 7.23.aia's own "1."–"4." items), OAWriter passes **`listOf`**: the index of that
+  form paragraph's numbered paragraph (`listAnchor` in `docEditor.ts`).
 - **`continueList`:** the indexes (from 0, in insert order) of the paragraphs that should be numbered.
   OAWriter passes its **body text** paragraphs (`kinds` from `fragmentBody`, `bodyRuns` in
   `numbering.ts`). Headings, quotes, centered lines and sub-items with their own label ("(A)", "1.",
   "a)", or an extra indent) aren't numbered. With the option off, or outside a list, it's ignored.
-- **`caretBelow`:** paragraph properties for the line under the insert, where the caret goes, ready to
-  type. If that line is empty it's used, else a new line is added. In a list it's numbered too.
-  OAWriter passes `blockParaProps('para')` (Normal, double-spaced, 0.5″ first-line indent, no
-  numbering of its own). **Only pass it when there are no fill-ins.**
-- **With fill-ins**, leave out `caretBelow`, put the caret back at the start of the insert (the last
-  `caret.set` above), then select the first fill-in **of this insert**:
+- **`replaceBlank`:** landing on an empty line (a bookmark on it doesn't count), the insert takes its
+  place instead of pushing it down, so no empty numbered line is left behind (2026-12-15). On a line
+  with text it does nothing. OAWriter passes it whenever the landing is an empty line, including one
+  it added at the end of the document. (`caretBelow`, which left the caret on a new numbered line
+  under an insert with no fill-ins, is still in WordCraft but OAWriter no longer uses it: that line
+  was left hanging when nothing was typed on it.)
+- **The caret** ends at the end of the insert's last paragraph. Enter starts the next paragraph,
+  numbered in a list.
+- **With fill-ins**, put the caret at the start of the insert, then select the first fill-in **of this
+  insert** (`DocEditor.nextFillin(false, { from, to })` does both):
 
   ```js
+  await wordcraft.execute('caret.set', { pos: { story: 'body', path: [at], off: 0 } })
   await wordcraft.execute('oa.nextFillin', { from: at, to: at + paragraphCount })
   ```
 
@@ -254,7 +262,7 @@ As You Type; OAWriter turns it on), an insert into a numbered list continues it.
 - [ ] Each `[n]` a bold five-run FILLIN field, ` FILLIN "prompt" \d "[ n ]" `, prompt quote-safe and XML-escaped
 - [ ] Caret at offset 0 of a body line (empty line, or in front of the next paragraph)
 - [ ] `caret.set` + `oa.insertDocx` inside one `oa.group` with a label
-- [ ] `continueList` for body paragraphs; `caretBelow` only without fill-ins
+- [ ] `continueList` for body paragraphs; `replaceBlank` on an empty line; no `caretBelow`
 - [ ] With fill-ins: `oa.nextFillin { from, to }`, then focus the editor
 - [ ] One insert at a time
 

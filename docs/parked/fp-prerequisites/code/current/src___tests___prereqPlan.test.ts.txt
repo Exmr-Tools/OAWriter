@@ -1,0 +1,76 @@
+import { planPrereqs } from '@/components/form-paragraphs/prereqPlan'
+import type { FormParagraph, FpPrereq } from '@/types/formParagraph'
+
+const req = (options: string[][], when?: string): FpPrereq => ({
+  note: 'Note.',
+  ids: [...new Set(options.flat())],
+  options,
+  alternatives: options.length > 1,
+  ...(when ? { when } : {}),
+})
+const fp = (id: string, ...prerequisites: FpPrereq[]): FormParagraph => ({
+  id, chapter: id.split('.')[0], title: id, blocks: [], fields: [], examinerNote: [], prerequisites, text: '',
+})
+const PRIORITY = 'For applications claiming priority to an application filed before March 16, 2013'
+// As in the MPEP, cut down.
+const byId = new Map(
+  [
+    fp('7.03.aia'),
+    fp('7.06'),
+    fp('7.103'),
+    fp('7.20.aia', req([['7.03.aia']])),
+    fp('7.21.aia', req([['7.03.aia']]), req([['7.20.aia'], ['7.103']]), req([['7.06']], PRIORITY)),
+  ].map((p) => [p.id, p]),
+)
+const plan = (docHas: string[], picks?: Record<string, number>, on?: Record<string, boolean>) =>
+  planPrereqs({ paragraph: byId.get('7.21.aia')!, byId, has: (id) => docHas.includes(id), picks, on })
+
+describe('planPrereqs', () => {
+  it('inserts the required ones and the first choice; a conditional one only when turned on', () => {
+    expect(plan([]).insert).toEqual(['7.03.aia', '7.20.aia'])
+    expect(plan([]).needs.map((n) => [n.key, n.on])).toEqual([
+      ['7.21.aia#0', true],
+      ['7.21.aia#1', true],
+      ['7.21.aia#2', false],
+    ])
+    expect(plan([], {}, { '7.21.aia#2': true }).insert).toEqual(['7.03.aia', '7.20.aia', '7.06'])
+  })
+
+  it('in a new AIA document (7.03.aia there) still inserts a choice', () => {
+    expect(plan(['7.03.aia']).insert).toEqual(['7.20.aia'])
+    expect(plan(['7.03.aia'], { '7.21.aia#1': 1 }).insert).toEqual(['7.103'])
+  })
+
+  it("puts a chosen prerequisite's own prerequisites before it", () => {
+    const p = planPrereqs({ paragraph: byId.get('7.20.aia')!, byId, has: () => false })
+    expect(p.insert).toEqual(['7.03.aia'])
+    const q = planPrereqs({
+      paragraph: fp('x', req([['7.20.aia'], ['7.103']])),
+      byId,
+      has: () => false,
+    })
+    expect(q.insert).toEqual(['7.03.aia', '7.20.aia'])
+    expect(q.needs.map((n) => n.for)).toEqual(['x', '7.20.aia'])
+  })
+
+  it('treats a choice the document already meets as met, and offers what it has most of first', () => {
+    expect(plan(['7.03.aia', '7.103']).needs.map((n) => n.key)).toEqual(['7.21.aia#2'])
+    const p = planPrereqs({
+      paragraph: fp('y', req([['7.20.aia', '7.06'], ['7.103']])),
+      byId,
+      has: (id) => id === '7.06',
+    })
+    expect(p.needs[0].picked).toBe(0)
+    const q = planPrereqs({ paragraph: fp('y', req([['7.06'], ['7.103', '7.03.aia']])), byId, has: (id) => id === '7.03.aia' })
+    expect(q.needs[0].picked).toBe(1)
+  })
+})
+
+describe('planPrereqs, repeated requests', () => {
+  it('lists a prerequisite two form paragraphs ask for once', () => {
+    const m = new Map(byId)
+    m.set('7.07.aia', fp('7.07.aia', req([['7.06']], PRIORITY)))
+    const p = planPrereqs({ paragraph: fp('z', req([['7.07.aia']]), req([['7.06']], PRIORITY)), byId: m, has: () => false })
+    expect(p.needs.filter((n) => n.options[0][0] === '7.06')).toHaveLength(1)
+  })
+})
