@@ -289,7 +289,7 @@ The e2e tests drive WordCraft through `window.wordcraft` in the iframe (`e2e/hel
 25. Cmd/Ctrl+Z on OAWriter's own buttons is cancelled; in a text field (the search box) the browser's own undo still works.
 26. 7.30.05 inserted into a list: its (A)–(C) paragraphs stay unnumbered and the count continues after them; one Cmd/Ctrl+Z removes the whole insert, and Shift+Cmd/Ctrl+Z puts it back; so do the ribbon's Undo and Redo.
 27. After typing in an inserted form paragraph, undo (key or ribbon) takes back the typing, then the whole insert at once.
-28. With nothing to fill in (7.30.05) on an empty numbered line, the insert takes the line's place and the caret ends at its end; Enter continues the list.
+28. With nothing to fill in (7.30.05) on an empty numbered line, the insert goes in front of it and that line is left below, numbered next, with the caret on it. Every insert leaves one empty line below it.
 29. With nothing to fill in, inserted before a following paragraph: the caret goes to a new plain body line, and the following paragraph keeps its formatting.
 
 Tests use synthetic values only (`17/123,456`, art unit `1234`). Real office actions live in `reference-docs/`, which is gitignored.

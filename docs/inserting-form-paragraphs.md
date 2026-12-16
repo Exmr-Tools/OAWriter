@@ -26,9 +26,9 @@ OAWriter's own panel already does all of this. When in doubt, the reference impl
    **F10** shows (§4, §5).
 4. Put the caret on the right line, then run **`oa.insertDocx`** with the .docx as base64, inside
    **`oa.group`** so the insert is one undo step (§6).
-5. Landing on an empty line, pass **`replaceBlank`** so the insert takes its place: no empty
-   (numbered) line is left below it. The caret ends at the end of the insert. If there are
-   fill-ins, select the first one with **`oa.nextFillin`** (§7).
+5. Pass **`caretBelow`** (body paragraph props) so every insert leaves **one empty line** below it,
+   numbered when the insert is, with the caret on it. If there are fill-ins, select the first one
+   with **`oa.nextFillin`** (§7).
 
 From the web page, commands run through `window.wordcraft.execute(id, params)` in the editor's iframe.
 `DocEditor.execute` wraps it. A gadget inside WordCraft itself (Rust) runs the same commands with
@@ -204,9 +204,8 @@ await wordcraft.execute('oa.group', {
         data: base64,                          // the .docx's bytes, base64
         name: 'oawriter-insert-1.docx',        // optional; must end in .docx (it picks the reader)
         continueList: [1],                     // optional: inserted paragraphs (from 0) that join the list (§7)
-        replaceBlank: true,                    // optional: on an empty line, take its place (§7)
+        caretBelow: bodyParaProps,             // one empty line below, caret on it (§7)
     } },
-    { id: 'caret.set', params: { pos: { story: 'body', path: [last], off: 1e9 } } }, // end of the insert
   ],
 })
 ```
@@ -233,15 +232,14 @@ As You Type; OAWriter turns it on), an insert into a numbered list continues it.
   OAWriter passes its **body text** paragraphs (`kinds` from `fragmentBody`, `bodyRuns` in
   `numbering.ts`). Headings, quotes, centered lines and sub-items with their own label ("(A)", "1.",
   "a)", or an extra indent) aren't numbered. With the option off, or outside a list, it's ignored.
-- **`replaceBlank`:** landing on an empty line (a bookmark on it doesn't count), the insert takes its
-  place instead of pushing it down, so no empty numbered line is left behind (2026-12-15). On a line
-  with text it does nothing. OAWriter passes it whenever the landing is an empty line, including one
-  it added at the end of the document. (`caretBelow`, which left the caret on a new numbered line
-  under an insert with no fill-ins, is still in WordCraft but OAWriter no longer uses it: that line
-  was left hanging when nothing was typed on it.)
-- **The caret** ends at the end of the insert's last paragraph. Enter starts the next paragraph,
-  numbered in a list.
-- **With fill-ins**, put the caret at the start of the insert, then select the first fill-in **of this
+- **One new line after every insert (`caretBelow`):** the line below the insert is the empty line it
+  landed on, pushed down, or else a new line with the given props (OAWriter: a plain body paragraph,
+  `blockParaProps('para')`). Either way it's numbered when the insert continues a list, so the next
+  form paragraph or typing goes straight in. Never two empty lines. The caret goes there. After a
+  statute quote, the quote's 12 pt after keeps that line from sitting right under it.
+  (2026-12-16: the examiner's rule, "each FP gets inserted with a new line". From 12-15 to 12-16
+  `replaceBlank` made the insert take the empty line's place instead; still in WordCraft, unused.)
+- **With fill-ins**, the empty line is still left; put the caret at the start of the insert, then select the first fill-in **of this
   insert** (`DocEditor.nextFillin(false, { from, to })` does both):
 
   ```js
@@ -262,7 +260,7 @@ As You Type; OAWriter turns it on), an insert into a numbered list continues it.
 - [ ] Each `[n]` a bold five-run FILLIN field, ` FILLIN "prompt" \d "[ n ]" `, prompt quote-safe and XML-escaped
 - [ ] Caret at offset 0 of a body line (empty line, or in front of the next paragraph)
 - [ ] `caret.set` + `oa.insertDocx` inside one `oa.group` with a label
-- [ ] `continueList` for body paragraphs; `replaceBlank` on an empty line; no `caretBelow`
+- [ ] `continueList` for body paragraphs; `caretBelow` always (one empty line below, numbered in a list)
 - [ ] With fill-ins: `oa.nextFillin { from, to }`, then focus the editor
 - [ ] One insert at a time
 

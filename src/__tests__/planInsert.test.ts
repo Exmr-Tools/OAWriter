@@ -4,26 +4,26 @@ const doc = (...texts: string[]) => texts.map((text) => ({ text }))
 const table = { type: 'table' }
 
 describe('planInsert', () => {
-  it('on an empty line takes its place: no empty (numbered) line is left below', () => {
+  it('on an empty line: in front of it, and that line is the one left below', () => {
     // A new AIA document: the caret on the empty line under 7.03.aia.
     const blocks = doc('DETAILED ACTION', 'Notice', '7.03.aia', '')
-    expect(planInsert(blocks, 3, 3)).toEqual({ newLineAfter: null, at: 3, replaceBlank: true, caret: 5 })
+    expect(planInsert(blocks, 3, 3)).toEqual({ newLineAfter: null, at: 3, below: 6 })
   })
 
-  it('on a line with text: in front of the next paragraph', () => {
-    expect(planInsert(doc('One', 'Two'), 0, 1)).toEqual({ newLineAfter: null, at: 1, replaceBlank: false, caret: 1 })
+  it('on a line with text: in front of the next paragraph, a new line below it', () => {
+    expect(planInsert(doc('One', 'Two'), 0, 1)).toEqual({ newLineAfter: null, at: 1, below: 2 })
   })
 
-  it('on a line with text and an empty line after it: takes that line', () => {
-    expect(planInsert(doc('One', '', 'Two'), 0, 2)).toEqual({ newLineAfter: null, at: 1, replaceBlank: true, caret: 2 })
+  it('on a line with text and an empty line after it: in front of that line', () => {
+    expect(planInsert(doc('One', '', 'Two'), 0, 2)).toEqual({ newLineAfter: null, at: 1, below: 3 })
   })
 
-  it('at the end: a line added and taken', () => {
-    expect(planInsert(doc('One', 'Two'), 1, 2)).toEqual({ newLineAfter: 1, at: 2, replaceBlank: true, caret: 3 })
+  it('at the end: a line added, left below it', () => {
+    expect(planInsert(doc('One', 'Two'), 1, 2)).toEqual({ newLineAfter: 1, at: 2, below: 4 })
   })
 
-  it('in front of a table: a line added for it', () => {
-    expect(planInsert([...doc('One'), table], 0, 1)).toEqual({ newLineAfter: 0, at: 1, replaceBlank: true, caret: 1 })
+  it('in front of a table: a line added, left below it', () => {
+    expect(planInsert([...doc('One'), table], 0, 1)).toEqual({ newLineAfter: 0, at: 1, below: 2 })
   })
 })
 
