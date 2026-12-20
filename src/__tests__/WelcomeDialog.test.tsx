@@ -34,7 +34,7 @@ describe('WelcomeDialog', () => {
     const dialog = screen.getByRole('dialog', { name: 'OA Writer' })
     expect(dialog).toHaveAttribute('aria-modal', 'true')
     expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual(FEATURES)
-    expect(dialog).toHaveTextContent(/Version \d+\.\d+\.\d+$/)
+    expect(dialog).toHaveTextContent(/Version \d+\.\d+\.\d+ · Editor: WordCraft \d+\.\d+\.\d+ \(modified\)$/)
   })
 
   it('focuses Get started on opening', () => {

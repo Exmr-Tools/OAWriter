@@ -301,7 +301,10 @@ export function WelcomeDialog({ open, status, download, onClose }: WelcomeDialog
           </button>
         </div>
 
-        <p className="px-[44px] pb-4 text-[11.5px] text-(--wd-muted)">Version {__APP_VERSION__}</p>
+        <p className="px-[44px] pb-4 text-[11.5px] text-(--wd-muted)">
+          Version {__APP_VERSION__}
+          {__WORDCRAFT_VERSION__ && ` · Editor: WordCraft ${__WORDCRAFT_VERSION__} (modified)`}
+        </p>
       </div>
     </div>
   )
