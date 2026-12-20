@@ -1,6 +1,12 @@
-import { useState, useRef, useEffect } from 'react'
-import { isField, type FormParagraph } from '@/types/formParagraph'
+import { useState, useRef, useEffect, useCallback, useMemo } from 'react'
+import type { FormParagraph } from '@/types/formParagraph'
 import type { InsertItem } from '@/editor/fpDocx'
+import { FpText } from './FpText'
+import { toDisplayNum } from './fpNumber'
+import { RequirementsCard } from './RequirementsCard'
+import { GENERAL_SCOPE, hasRequirementsInScope, planRequirements } from './requirementsPlan'
+import { isSection, sectionHeadingFor } from './sectionHeading'
+import type { DocState } from './docState'
 import { useFormParagraphs } from './useFormParagraphs'
 import { CATEGORIES, type CatNode } from './categories'
 import { CATEGORIES_AIA } from './categories-aia'
@@ -10,12 +16,14 @@ import { SUBJECT } from './subject'
 // ─── Panel root ───────────────────────────────────────────────────────────────
 
 /**
- * What the panel needs from the document editor to insert form paragraphs. A click inserts the
- * form paragraph or heading clicked, and only it, at the caret (one undo step). The prerequisite
- * check and its dialog are parked: docs/parked/fp-prerequisites/.
+ * What the panel needs from the document editor to insert form paragraphs. Insert puts the items in at
+ * the caret, in order, as one undo step, and leaves the cursor on the first fill-in of items[focus].
+ * Read says which form paragraphs the document holds and which section the cursor is in (for "Insert
+ * with required paragraphs": RequirementsCard).
  */
 export interface FpInserter {
-  insert(item: InsertItem): Promise<void>
+  insert(items: InsertItem[], focus?: number): Promise<void>
+  read(): Promise<DocState>
 }
 
 interface FormParagraphPanelProps {
@@ -35,19 +43,67 @@ export function FormParagraphPanel({ regime, inserter }: FormParagraphPanelProps
   // Completed inserts (exposed as data-inserts, so tests can wait for one to finish).
   const [inserts, setInserts] = useState(0)
 
-  const run = async (item: InsertItem) => {
+  // The document as last read (form paragraphs in it, the cursor's section), for in-scope paragraphs.
+  const [doc, setDoc] = useState<DocState | null>(null)
+  const refresh = useCallback(async () => {
+    if (!inserter) return null
+    try {
+      const d = await inserter.read()
+      setDoc(d)
+      return d
+    } catch {
+      return null
+    }
+  }, [inserter])
+  const [card, setCard] = useState<FormParagraph | null>(null)
+
+  const run = async (items: InsertItem[], focus = 0) => {
     if (!inserter || busy) return
     setBusy(true)
     try {
-      await inserter.insert(item)
+      await inserter.insert(items, focus)
     } finally {
       setBusy(false)
       setInserts((n) => n + 1)
+      setCard(null)
+      void refresh()
     }
   }
 
-  const handleInsert = (paragraph: FormParagraph) => run({ kind: 'fp', paragraph })
-  const handleInsertHeading = (label: string) => run({ kind: 'heading', label })
+  const handleInsert = (paragraph: FormParagraph) => run([{ kind: 'fp', paragraph }])
+  const handleInsertHeading = (label: string) => run([{ kind: 'heading', label }])
+
+  // "Insert with required paragraphs" is offered when something would go in by default with the
+  // selected paragraph: a required paragraph, or its section heading (the cursor isn't in that section).
+  // In scope: a General Office Action paragraph with requirements, or one under a section heading (7.29.01
+  // under "Claim objections"), which the card can put in with it.
+  const inScope =
+    !!selectedParagraph &&
+    (hasRequirementsInScope(selectedParagraph) || (GENERAL_SCOPE.has(selectedParagraph.id) && sectionHeadingFor(selectedParagraph.id, regime) !== null))
+  useEffect(() => {
+    setCard(null)
+    if (inScope) void refresh()
+  }, [selectedParagraph, inScope, refresh])
+  const headingFor = useCallback(
+    (p: FormParagraph, d: DocState) => {
+      const h = sectionHeadingFor(p.id, regime)
+      return h && !isSection(d.section, h) ? h : null
+    },
+    [regime],
+  )
+  // What the left button puts in besides the paragraph: required paragraphs (and maybe the heading), or
+  // only the heading; null when nothing (one Insert button).
+  const withRequired = useMemo((): 'required' | 'heading' | null => {
+    if (!inScope || !doc || !index || !selectedParagraph) return null
+    const plan = planRequirements({ paragraph: selectedParagraph, byId: index.byId, has: (id) => doc.fps.has(id) })
+    if (plan.insert.length > 1) return 'required'
+    return headingFor(selectedParagraph, doc) ? 'heading' : null
+  }, [inScope, doc, index, selectedParagraph, headingFor])
+  const openCard = async () => {
+    if (!selectedParagraph) return
+    await refresh()
+    setCard(selectedParagraph)
+  }
 
   const actions: NodeActions = {
     selectedId: selectedParagraph?.id ?? null,
@@ -75,6 +131,11 @@ export function FormParagraphPanel({ regime, inserter }: FormParagraphPanelProps
         data-inserts={inserts}
         // Keep the document's selection when clicking in the panel.
         onMouseDown={(e) => e.preventDefault()}
+        // Coming back from the document: read it again (it may have changed), for the insert buttons.
+        onPointerEnter={() => {
+          if (inScope && !card) void refresh()
+        }}
+        style={{ position: 'relative' }}
       >
         {/* Tabs */}
         <div className="flex border-b border-gray-200">
@@ -157,8 +218,32 @@ export function FormParagraphPanel({ regime, inserter }: FormParagraphPanelProps
           </div>
         )}
 
-        {/* Bottom insert button */}
+        {/* Bottom insert button(s) */}
         <div className="border-t border-gray-200 px-3 py-2">
+          {withRequired && selectedParagraph && inserter ? (
+            <div className="flex gap-2">
+              <button
+                type="button"
+                data-testid="fp-insert-with"
+                disabled={busy}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => void openCard()}
+                className="min-w-0 flex-1 truncate rounded bg-blue-600 py-1.5 text-xs font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-gray-200 disabled:text-gray-400"
+              >
+                {withRequired === 'required' ? 'Insert with required paragraphs' : `Insert heading and ¶ ${toDisplayNum(selectedParagraph.id)}`}
+              </button>
+              <button
+                type="button"
+                data-testid="fp-insert-only"
+                disabled={busy}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => void handleInsert(selectedParagraph)}
+                className="min-w-0 flex-1 truncate rounded border border-gray-300 bg-white py-1.5 text-xs text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:text-gray-400"
+              >
+                {busy ? 'Inserting…' : `Insert ¶ ${toDisplayNum(selectedParagraph.id)} only`}
+              </button>
+            </div>
+          ) : (
           <button
             type="button"
             disabled={!inserter || busy || (!selectedParagraph && !selectedHeading)}
@@ -179,7 +264,21 @@ export function FormParagraphPanel({ regime, inserter }: FormParagraphPanelProps
               ? 'Insert heading'
               : 'Select a paragraph or heading'}
           </button>
+          )}
         </div>
+
+        {card && index && doc && (
+          <RequirementsCard
+            key={card.id}
+            paragraph={card}
+            byId={index.byId}
+            doc={doc}
+            heading={headingFor(card, doc)}
+            busy={busy}
+            onInsert={(items, focus) => void run(items, focus)}
+            onCancel={() => setCard(null)}
+          />
+        )}
       </div>
 
     </>
@@ -480,12 +579,6 @@ function CatNodeRenderer({
 
 // ─── FP label ─────────────────────────────────────────────────────────────────
 
-function toDisplayNum(num: string): string {
-  const parts = num.split('.')
-  if (parts[0].length === 1) parts[0] = '0' + parts[0]
-  return parts.join('-')
-}
-
 function FpLabel({ fp }: { fp: FormParagraph }) {
   return (
     <span className="text-xs">
@@ -499,43 +592,12 @@ function FpLabel({ fp }: { fp: FormParagraph }) {
 
 /** The paragraph's text as it will be inserted, brackets shown as chips with their FILLIN prompts. */
 function FpPreview({ fp }: { fp: FormParagraph }) {
-  const prompt = new Map(fp.fields.map((f) => [f.n, f]))
   return (
     <div className="max-h-56 overflow-y-auto border-t border-gray-200 px-3 py-2" data-testid="fp-preview">
       <p className="mb-1 text-xs text-gray-500">
         Preview <span className="opacity-70">(¶ {toDisplayNum(fp.id)})</span>
       </p>
-      <div className="space-y-1.5 font-serif text-xs leading-relaxed text-gray-900">
-        {fp.blocks.map((b, i) => (
-          <p
-            key={i}
-            className={b.kind === 'quote' ? 'mx-4' : b.kind === 'center' ? 'text-center' : undefined}
-            style={b.indentPt ? { marginLeft: `${b.indentPt}pt` } : undefined}
-          >
-            {b.runs.map((r, j) =>
-              isField(r) ? (
-                <span
-                  key={j}
-                  data-testid="fp-field"
-                  title={prompt.get(r.field)?.prompt}
-                  className={`rounded px-0.5 font-sans font-semibold ${
-                    prompt.get(r.field)?.fromNote ? 'bg-amber-100 text-amber-900' : 'bg-gray-100 text-gray-700'
-                  }`}
-                >
-                  [{r.field}]
-                </span>
-              ) : (
-                <span
-                  key={j}
-                  className={[r.italic && 'italic', r.underline && 'underline'].filter(Boolean).join(' ') || undefined}
-                >
-                  {r.sup ? <sup>{r.text}</sup> : r.text}
-                </span>
-              ),
-            )}
-          </p>
-        ))}
-      </div>
+      <FpText fp={fp} />
       {fp.fields.length > 0 && (
         <ol className="mt-2 list-none space-y-0.5 text-[11px] text-gray-600">
           {fp.fields.map((f) => (

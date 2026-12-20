@@ -15,8 +15,8 @@ export interface FormParagraph {
   fields: FpField[]
   /** Examiner note items, cleaned ("1. This form paragraph …"). */
   examinerNote: string[]
-  /** Note items saying this paragraph must be preceded by / used with others. */
-  prerequisites: FpPrereq[]
+  /** Note items naming form paragraphs that go before, after or with this one. */
+  requirements: FpRequirement[]
   /** Plain text with [n] for brackets, blocks separated by blank lines: for search and preview. */
   text: string
 }
@@ -52,26 +52,37 @@ export interface FpField {
 }
 
 /**
- * One requirement from an examiner note ("must be preceded by …"). A note can give several
+ * One requirement from an examiner note: form paragraphs that go before this one ("must be
+ * preceded by …", "must follow …"), after it ("must be followed by …", "conclude with …"), or
+ * with it in no stated order ("used with …", "also use …"). A note can give several
  * ("14.24 or 14.25 AND 14.26" is a choice of 14.24 or 14.25, and 14.26).
  */
-export interface FpPrereq {
+export interface FpRequirement {
   /** The note item it came from. */
   note: string
+  /** Where the required form paragraphs go, relative to this one. */
+  position: 'before' | 'after' | 'with'
+  /** The note's word: must (also "is to", "MUST", an instruction), should, may (also "consider", "optionally"). */
+  strength: 'must' | 'should' | 'may'
+  /**
+   * all: the one option, as is. one: the examiner picks one option ("either 7.20.aia or 7.103").
+   * oneOrMore: the examiner picks any number, at least one ("one or more of 7.122 – 7.126").
+   */
+  pick: 'all' | 'one' | 'oneOrMore'
   /** Every form paragraph in `options`, in note order. */
   ids: string[]
-  /**
-   * Ways to meet it, each a set of form paragraphs that together do: one option is required as
-   * is; several ("either 7.07.aia and 7.08.aia, or 7.103") are a choice of one.
-   */
+  /** Ways to meet it, each a set of form paragraphs that together do ("7.07.aia and 7.08.aia"). */
   options: string[][]
-  /** The note offers a choice (`options.length > 1`). */
-  alternatives: boolean
   /**
    * Required only in some cases: the note's condition, e.g. "For applications claiming priority
    * to, or the benefit of, an application filed before March 16, 2013".
    */
   when?: string
+  /**
+   * The note says more than `options` can: a choice inside a choice ("7.07.aia and 7.08.aia, and
+   * 7.12.aia as appropriate, or by 7.103"). Read `note` for the detail.
+   */
+  approximate?: true
 }
 
 export interface FormParagraphData {

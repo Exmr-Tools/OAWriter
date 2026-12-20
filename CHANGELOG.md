@@ -4,6 +4,32 @@ What changed in each merge to `main`, for developers. The design and the reasons
 `docs/docx-migration.md` (by phase). Every change to how WordCraft behaves is recorded in
 `docs/wordcraft-changes.md`.
 
+## Unreleased (branch `fp-insert-required`): insert with required paragraphs
+
+- **Insert with required paragraphs:** a General Office Action form paragraph gets two buttons,
+  "Insert with required paragraphs" (or "Insert heading and ¶ …" when only its section heading
+  would go in) and "Insert ¶ … only". The first opens a card rising from the bottom of the panel
+  (`RequirementsCard.tsx`, planned by `requirementsPlan.ts`): a mini page of what goes in, in
+  document order (the section heading when the cursor isn't under it, the required paragraphs, the
+  one clicked), with choices as toggles or a dropdown, optional ones as dashed Add rows, and
+  paragraphs already in the document as faded lines. Choices start on what real actions use most
+  (`src/data/fp-requirement-picks.json`). Paragraphs that belong elsewhere (07-03-aia) aren't
+  inserted. One Undo removes the whole insert; the cursor goes to the clicked paragraph's first
+  fill-in. The side panel stays resizable while the card shows.
+- **Outline: missing required paragraphs** (red, at the top; `src/editor/missingRequired.ts`):
+  "07-03-aia (AIA status) is missing. 07-21-aia needs it." and "07-21-aia needs 07-20-aia or
+  07-103 before it." A click goes to the paragraph that needs it; the notice clears once the
+  paragraph is anywhere in the action. A "Claim Interpretation" heading counts as 7.30.03.h.
+- **Form paragraph data:** "prerequisites" are now *requirements*: what a note says must go before
+  a form paragraph, after it ("must be followed by", "conclude with") or with it, how strongly
+  (must / should / may), and whether the examiner picks one or several. A generated master list
+  (`docs/fp-requirements.md`) adds the section headings and the requirements of requirements.
+  Typical picks, counted from about 15,000 real office actions by their `FP_` bookmarks
+  (`scripts/fp-usage/`), give each choice its default (`docs/fp-typical-picks.md`). The parked
+  folder moved to `docs/parked/fp-requirements/` (kept as history).
+- Tests: `e2e/insert-required.spec.ts` (the card), two Outline tests in `e2e/outline.spec.ts`, and
+  unit tests for the planner and the notices.
+
 ## Unreleased (branch `fix/duplicate-font-load`): no fonts error on later visits
 
 - **No "OAWriter: could not load fonts … already available: Tinos" in the console.** WordCraft keeps

@@ -55,7 +55,7 @@ const FP_QUOTE = `
 const RESERVED = `<a name="fp7.05.018"></a><h1 class="page-title">7.05.018 [Reserved]</h1><p></p>`
 const LEADING_ZERO = `<a name="fp08.23.03"></a><h1 class="page-title">08.23.03 No Telephone Restriction</h1><p>Text.</p>`
 
-// Form paragraphs named after "followed by / with" come after this one: not prerequisites.
+// Form paragraphs named after "followed by / with" come after this one.
 const FOLLOWED = `
   <a name="fp7.30.03"></a>
   <h1 class="page-title">7.30.03  Statement of Statutory Basis, 35 U.S.C. 112(f)</h1>
@@ -76,6 +76,33 @@ const FOLLOWS = `
   <p>Text.</p>
   <h3>Examiner Note:</h3>  <ul style="list-style-type: none;">
   <li class="nobull">2. This form paragraph must follow form paragraph <b><a href="#fp7.81">7.81</a></b>.</li>
+  </ul>`
+
+const AFTER = `
+  <a name="fp6.43"></a>
+  <h1 class="page-title">6.43  Must follow</h1>
+  <p>Text.</p>
+  <h3>Examiner Note:</h3>  <ul style="list-style-type: none;">
+  <li class="nobull">1. Form paragraph <b><a href="#fp6.40">6.40</a></b> or <b><a href="#fp6.41">6.41</a></b> must follow.</li>
+  </ul>`
+
+const RANGE = `
+  <a name="fp7.106"></a>
+  <h1 class="page-title">7.106  Requirement for information</h1>
+  <p>Text.</p>
+  <h3>Examiner Note:</h3>  <ul style="list-style-type: none;">
+  <li class="nobull">1. This form paragraph must be preceded by form paragraph <b><a href="#fp7.105">7.105</a></b>, and should be followed by form paragraphs <b><a href="#fp7.122">7.122</a></b> – <b><a href="#fp7.126">7.126</a></b> as appropriate.</li>
+  </ul>`
+const stub = (id: string) => `<a name="fp${id}"></a><h1 class="page-title">${id}  Stub</h1><p>Text.</p>`
+
+const NOT_REQUIRED = `
+  <a name="fp7.30.05"></a>
+  <h1 class="page-title">7.30.05  Claim interpretation</h1>
+  <p>Text.</p>
+  <h3>Examiner Note:</h3>  <ul style="list-style-type: none;">
+  <li class="nobull">1. Follow this form paragraph with form paragraph <b><a href="#fp7.30.06">7.30.06</a></b> when, despite the absence of the word "means," a claim limitation is interpreted under 35 U.S.C. 112(f).</li>
+  <li class="nobull">2. If the claim is indefinite, use form paragraph <b><a href="#fp7.34.01">7.34.01</a></b> instead.</li>
+  <li class="nobull">3. This form paragraph does not need to be followed by form paragraph <b><a href="#fp8.21">8.21</a></b>.</li>
   </ul>`
 
 const CONDITIONAL = `
@@ -123,34 +150,63 @@ describe('parseFormParagraphPage', () => {
     ])
   })
 
-  it('reads prerequisites from linked form paragraphs, marking either/or choices', () => {
-    expect(get('7.15.aia').prerequisites).toEqual([
-      expect.objectContaining({ ids: ['7.03.aia'], alternatives: false }),
-      expect.objectContaining({ ids: ['7.07.aia', '7.08.aia', '7.103'], alternatives: true }),
+  it('reads requirements from linked form paragraphs, marking either/or choices', () => {
+    expect(get('7.15.aia').requirements).toEqual([
+      expect.objectContaining({ position: 'before', strength: 'must', pick: 'all', ids: ['7.03.aia'] }),
+      expect.objectContaining({ position: 'before', pick: 'one', options: [['7.07.aia', '7.08.aia'], ['7.103']] }),
     ])
-    expect(get('7.15.aia').prerequisites[0].note).toBe('1. This form paragraph must be preceded by form paragraph 7.03.aia.')
+    expect(get('7.15.aia').requirements[0].note).toBe('1. This form paragraph must be preceded by form paragraph 7.03.aia.')
   })
 
-  it('leaves out form paragraphs the note says come after ("followed by / with")', () => {
-    const { paragraphs: ps } = parseFormParagraphPage(page(FOLLOWED, FOLLOWED_2, FOLLOWS))
-    const prereqs = (id: string) => ps.find((p) => p.id === id)!.prerequisites.map((r) => ({ ids: r.ids, alternatives: r.alternatives }))
-    expect(prereqs('7.30.03')).toEqual([{ ids: ['7.30.03.h'], alternatives: false }])
-    expect(prereqs('14.26')).toEqual([{ ids: ['14.24', '14.25'], alternatives: true }])
-    // "Must follow" is a prerequisite.
-    expect(prereqs('7.82')).toEqual([{ ids: ['7.81'], alternatives: false }])
+  it('reads form paragraphs that come after ("followed by / with", "X must follow")', () => {
+    const { paragraphs: ps } = parseFormParagraphPage(page(FOLLOWED, FOLLOWED_2, FOLLOWS, AFTER))
+    const reqs = (id: string) => ps.find((p) => p.id === id)!.requirements.map((r) => ({ position: r.position, pick: r.pick, options: r.options }))
+    expect(reqs('7.30.03')).toEqual([
+      { position: 'before', pick: 'all', options: [['7.30.03.h']] },
+      { position: 'after', pick: 'all', options: [['7.30.05']] },
+    ])
+    expect(reqs('14.26')).toEqual([
+      { position: 'before', pick: 'one', options: [['14.24'], ['14.25']] },
+      // A range: the ends, and whatever lies between them on the page (nothing here).
+      { position: 'after', pick: 'oneOrMore', options: [['14.26.01'], ['14.27.03']] },
+    ])
+    // "This form paragraph must follow 7.81": 7.81 comes before.
+    expect(reqs('7.82')).toEqual([{ position: 'before', pick: 'all', options: [['7.81']] }])
+    // "Form paragraph 6.40 or 6.41 must follow.": they come after.
+    expect(reqs('6.43')).toEqual([{ position: 'after', pick: 'one', options: [['6.40'], ['6.41']] }])
+  })
+
+  it('expands ranges to the form paragraphs on the page, and reads strength and "one or more"', () => {
+    const { paragraphs: ps } = parseFormParagraphPage(page(RANGE, ...['7.122', '7.123', '7.124', '7.124.01', '7.125', '7.126', '7.126.AE'].map(stub)))
+    expect(ps.find((p) => p.id === '7.106')!.requirements).toEqual([
+      expect.objectContaining({ position: 'before', strength: 'must', pick: 'all', options: [['7.105']] }),
+      expect.objectContaining({
+        position: 'after',
+        strength: 'should',
+        pick: 'oneOrMore',
+        options: [['7.122'], ['7.123'], ['7.124'], ['7.124.01'], ['7.125'], ['7.126']],
+      }),
+    ])
+  })
+
+  it('skips "instead" and "does not need", and keeps a trailing condition', () => {
+    const { paragraphs: ps } = parseFormParagraphPage(page(NOT_REQUIRED))
+    expect(ps[0].requirements).toEqual([
+      expect.objectContaining({ position: 'after', strength: 'must', options: [['7.30.06']], when: 'when, despite the absence of the word "means," a claim limitation is interpreted under 35 U.S.C. 112(f)' }),
+    ])
   })
 
   it('keeps a note\'s condition ("For applications claiming priority …")', () => {
     const { paragraphs: ps } = parseFormParagraphPage(page(CONDITIONAL))
-    expect(ps[0].prerequisites).toEqual([
-      expect.objectContaining({ options: [['7.03.aia']], alternatives: false }),
-      expect.objectContaining({ options: [['7.20.aia'], ['7.103']], alternatives: true }),
+    expect(ps[0].requirements).toEqual([
+      expect.objectContaining({ options: [['7.03.aia']], pick: 'all' }),
+      expect.objectContaining({ options: [['7.20.aia'], ['7.103']], pick: 'one' }),
       expect.objectContaining({
         options: [['7.06']],
         when: 'For applications claiming priority to, or the benefit of, an application filed before March 16, 2013',
       }),
     ])
-    expect(ps[0].prerequisites[0].when).toBeUndefined()
+    expect(ps[0].requirements[0].when).toBeUndefined()
   })
 
   it('repairs a bracket split across tags ([2</b>])', () => {
@@ -247,20 +303,31 @@ describe('bookmarkName', () => {
 
 describe('optionGroups', () => {
   const g = (clause: string) => optionGroups(clause, [...clause.matchAll(/\d+\.\d+(?:\.[\w]+)*/g)].map((m) => m[0]))
-  it('reads choices, sets and groups from "must be preceded by …"', () => {
-    expect(g(' form paragraph 7.03.aia.')).toEqual([[['7.03.aia']]])
-    expect(g(' either form paragraph 7.20.aia or form paragraph 7.103.')).toEqual([[['7.20.aia'], ['7.103']]])
-    expect(g(' either by form paragraphs 7.07.aia and 7.08.aia or by form paragraph 7.103.')).toEqual([
-      [['7.07.aia', '7.08.aia'], ['7.103']],
-    ])
-    expect(g(' form paragraph 14.24 or 14.25 AND form paragraph 14.26.')).toEqual([[['14.24'], ['14.25']], [['14.26']]])
-    expect(g(' form paragraphs 14.16.02, 14.16.03 or 14.16.04.fti.')).toEqual([[['14.16.02'], ['14.16.03'], ['14.16.04.fti']]])
-    expect(g(' form paragraphs 13.02 and 13.02.01.')).toEqual([[['13.02', '13.02.01']]])
+  const opts = (clause: string) => g(clause).map((x) => x.options)
+  it('reads choices, sets and groups', () => {
+    expect(g(' form paragraph 7.03.aia.')).toEqual([{ options: [['7.03.aia']], pick: 'all' }])
+    expect(g(' either form paragraph 7.20.aia or form paragraph 7.103.')).toEqual([{ options: [['7.20.aia'], ['7.103']], pick: 'one' }])
+    expect(opts(' either by form paragraphs 7.07.aia and 7.08.aia or by form paragraph 7.103.')).toEqual([[['7.07.aia', '7.08.aia'], ['7.103']]])
+    expect(opts(' form paragraph 14.24 or 14.25 AND form paragraph 14.26.')).toEqual([[['14.24'], ['14.25']], [['14.26']]])
+    expect(opts(' form paragraphs 14.16.02, 14.16.03 or 14.16.04.fti.')).toEqual([[['14.16.02'], ['14.16.03'], ['14.16.04.fti']]])
+    expect(g(' form paragraphs 13.02 and 13.02.01.')).toEqual([{ options: [['13.02', '13.02.01']], pick: 'all' }])
     // "or" binds tighter than "and" between single form paragraphs.
-    expect(g(' 7.30.03.h, 7.30.03, and 7.30.05, and then 7.30.02 or 7.103 and 7.34.01.')).toEqual([
+    expect(opts(' 7.30.03.h, 7.30.03, and 7.30.05, and then 7.30.02 or 7.103 and 7.34.01.')).toEqual([
       [['7.30.03.h', '7.30.03', '7.30.05']],
       [['7.30.02'], ['7.103']],
       [['7.34.01']],
+    ])
+  })
+  it('reads "one or more of", "and/or", "if appropriate" and "optionally"', () => {
+    expect(g(' one or more of form paragraphs 7.82, 7.82.01 or 7.83.')).toEqual([{ options: [['7.82'], ['7.82.01'], ['7.83']], pick: 'oneOrMore' }])
+    expect(g(' form paragraph 7.62.fti and/or 7.63.fti.')).toEqual([{ options: [['7.62.fti'], ['7.63.fti']], pick: 'oneOrMore' }])
+    expect(g(' 7.34.01 and 7.30.06, if appropriate.')).toEqual([
+      { options: [['7.34.01']], pick: 'all' },
+      { options: [['7.30.06']], pick: 'all', optional: true },
+    ])
+    expect(g(' by one of form paragraphs 14.16.02 or 14.16.03, and then optionally by form paragraph 14.16.06.')).toEqual([
+      { options: [['14.16.02'], ['14.16.03']], pick: 'one' },
+      { options: [['14.16.06']], pick: 'all', optional: true },
     ])
   })
 })

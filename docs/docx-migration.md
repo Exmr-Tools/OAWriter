@@ -126,13 +126,14 @@ interface FormParagraph {
   blocks: FpBlock[]     // what gets inserted
   fields: FpField[]     // one per bracket number
   examinerNote: string[]
-  prerequisites: FpPrereq[]
+  requirements: FpRequirement[]
   text: string          // plain text with [n], for search and preview
 }
 FpBlock  = { kind: 'para' | 'quote' | 'center', indentPt?, runs }
 FpRun    = { text, italic?, underline?, sup? } | { field: n }
 FpField  = { n, prompt, fromNote }
-FpPrereq = { note, ids, alternatives }   // alternatives = "either … or …"
+FpRequirement = { note, position, strength, pick, ids, options, when?, approximate? }
+// position: before | after | with; strength: must | should | may; pick: all | one | oneOrMore
 ```
 
 `bookmarkName(id)` gives the OACS bookmark name: `7.15.aia` → `FP_07_15_AIA`, `6.52` → `FP_06_52`.
@@ -148,7 +149,7 @@ FpPrereq = { note, ids, alternatives }   // alternatives = "either … or …"
   - Prompts are capped at 255 characters.
   - The result matches the prompts in a real OACS office action character for character.
 - **Fallback prompts:** brackets the note doesn't explain get `Fill in [1] (after "…The drawings filed on")`.
-- **Prerequisites:** come from the form paragraph links inside the note. "Either … or …" requirements are marked as alternatives, so any one of them satisfies the check.
+- **Requirements** (called prerequisites until 2026-12-19): the form paragraphs a note names as going before this one ("must be preceded by", "must follow 7.81"), after it ("must be followed by", "Form paragraph 6.40 must follow", "conclude with") or with it ("used with", "also use"). Each records how strongly (must / should / may), whether the examiner takes all, one, or one or more of the options ("either … or …", "one or more of 7.122 – 7.126"; ranges are expanded), and any condition ("For applications claiming priority …", "… when, despite the absence of the word means …"). Sentences that say "instead", "in lieu of", "do not use" or "does not need" are not requirements. Ids are found from the note's links and from real form paragraph numbers written without one. `docs/fp-requirements.md` is the readable master list, with section headings and requirements of requirements.
 - **Excluded and normalized entries:** "[Reserved]" entries are excluded. A leading zero is normalized (`08.23.03` → `8.23.03`). Where a heading's number differs from its page anchor, the heading wins.
 
 ### Results (from the last build)
@@ -161,7 +162,7 @@ FpPrereq = { note, ids, alternatives }   // alternatives = "either … or …"
 | Heading ≠ anchor | 6: 7.27→7.27.aia, 12.111→12.211, 14.01.04→14.01.04.fti, 14.30→14.30.fti, 15.75.01fti→15.75.01.fti, 24.04→24.17 |
 | Brackets | 1394: 843 with note prompts, 551 with fallback prompts |
 | Literal brackets | 14.26.02, 22.11, 23.14, 23.14.01 |
-| Form paragraphs with prerequisites | 234, all resolved |
+| Form paragraphs with requirements | 324, all resolved (2026-12-19; 234 "prerequisites" before) |
 
 ### Panel changes
 
@@ -233,7 +234,7 @@ Every difference from vanilla WordCraft, and why, is listed in [wordcraft-change
 - **Headings** (the panel's Insert heading): centered, bold italic, double-spaced, kept with the next line, in a `HEADING_<WORDS>_` bookmark (40 characters at most, as Word allows).
 - **Where it goes:** on an empty line, there (you stay on the empty line for the next insert); in a line with text, after that paragraph.
 - **Numbering:** on an empty numbered line, the form paragraph's first paragraph takes the number; its other paragraphs don't. On a plain line it's unnumbered. (Replaced in Phase D: inserted into a list, every body paragraph is numbered.)
-- **Prerequisites:** none. Insert puts in the form paragraph or heading clicked, and only it, at the caret (2026-12-15). The prerequisite check and its dialog (which found form paragraphs by bookmark name and offered **Insert all**) are parked in `docs/parked/fp-prerequisites/`.
+- **Requirements** (prerequisites, until 2026-12-19; built again 2026-12-19): a General Office Action form paragraph under a section heading, or with requirements, gets **Insert with required paragraphs** (or **Insert heading and ¶ …**) beside **Insert ¶ … only**. The first opens a card (`RequirementsCard.tsx`) planned by `requirementsPlan.ts`: the section heading when the caret isn't under it, the required paragraphs (and theirs), then the one clicked; a requirement is met by a form paragraph anywhere in the document (found by its `FP_` bookmark; a "Claim Interpretation" heading counts as 7.30.03.h). Paragraphs that go elsewhere (`requiredElsewhere.ts`: 7.03.aia, and 7.30.03.h–7.30.06 for 7.34.23) aren't inserted; the Outline flags them, and any required neighbour missing from the document (`missingRequired.ts`), in red. The whole card is one insert: one `oa.group`, one Undo. **Insert ¶ … only** puts in the clicked item alone, as Insert did from 2026-12-15. The old dialog is in `docs/parked/fp-requirements/`.
 - **Afterwards:** the first fill-in of what was inserted is selected, so you can type straight away. Typed text is plain, not bold like the `[ n ]` placeholder. With nothing to fill in, the caret goes to the end of the insert; Enter starts the next paragraph (numbered in a list). An insert on an empty line takes its place, so no empty (numbered) line is left behind (2026-12-15; before, the caret went to a new numbered line below, left hanging when nothing was typed there).
 - **The line after the insert keeps its formatting.** WordCraft's paste gives it the formatting of the fragment's final empty paragraph (an empty numbered line lost its number; a following paragraph its spacing), so OAWriter notes it before the paste and puts it back.
 
@@ -272,7 +273,7 @@ The e2e tests drive WordCraft through `window.wordcraft` in the iframe (`e2e/hel
 8. Copying a numbered paragraph and pasting it pastes once and keeps the numbering.
 9. Inserting 7.15.aia saves the `FP_07_15_AIA` bookmark, 4 FILLIN fields with the note prompts and bold `[ n ]`, double spacing and the first-line indent; fill-in 1 is selected; only the office action stays open; zero external requests.
 10. Typing replaces the selected fill-in with plain (not bold) text; F9 moves to fill-in 2 and Shift+F9 back (wrapping).
-11. Insert puts in only the form paragraph clicked (7.21.aia: no 7.03.aia or 7.20.aia, no dialog), and one Undo removes it. (Until 2026-12-15: the prerequisite dialog's **Insert all**; parked.)
+11. **Insert ¶ … only** puts in only the form paragraph clicked (7.21.aia: no 7.03.aia or 7.20.aia), and one Undo removes it. **Insert with required paragraphs** puts in the heading, 7.20.aia and 7.21.aia, the cursor on 7.21.aia's first fill-in, and one Undo removes all three (`e2e/insert-required.spec.ts`); the Outline flags a missing 7.03.aia or 7.20.aia (`e2e/outline.spec.ts`).
 12. Inserting the same form paragraph twice gives `FP_07_03_AIA` and `FP_07_03_AIA_2`.
 13. On an empty line numbered by its style (OANumbered), the inserted form paragraph keeps the numbering.
 14. Typing "1. " starts an OA-layout list (the "1. " is removed); Enter on an empty item ends the list; "3. " after a plain paragraph continues at 3.

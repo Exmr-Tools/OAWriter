@@ -777,7 +777,7 @@ Of 1394 brackets, **551** have no instruction in the examiner note, so their FIL
 
 The MPEP page's link anchor for these entries differs from the number in its heading. OAWriter uses the heading's number. Two look like typos on the MPEP page (the old number is what OACS and examiners use):
 
-**Decision:** for each, ☑ use the heading's number (as now) ☐ also accept the anchor's number (search and prerequisites find it under both).
+**Decision:** for each, ☑ use the heading's number (as now) ☐ also accept the anchor's number (search and requirements find it under both).
 
 | Anchor | Heading number | Title | Note |
 |---|---|---|---|

@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Required paragraphs that go elsewhere: designs and decision</title>
+<style>
+  :root { --blue: #2f5fdc; --ink: #1d2433; --muted: #6b7280; --line: #e5e7eb; --block: #f6f7f9; --amber: #b45309; }
+  * { box-sizing: border-box; }
+  body { font: 14px/1.45 -apple-system, "Segoe UI", system-ui, sans-serif; color: var(--ink); background: #eef0f3; margin: 0; padding: 28px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .lede { color: var(--muted); max-width: 980px; margin: 0 0 22px; }
+  .row { display: flex; gap: 26px; align-items: flex-start; flex-wrap: wrap; }
+  .col { width: 420px; }
+  .col h2 { font-size: 15px; margin: 0 0 4px; }
+  .col .why { color: var(--muted); font-size: 13px; margin: 0 0 10px; min-height: 58px; }
+  .rec { display: inline-block; background: var(--blue); color: #fff; font-size: 11px; padding: 1px 7px; border-radius: 9px; margin-left: 6px; vertical-align: 2px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 6px 24px rgba(0,0,0,.08); overflow: hidden; }
+  .page { background: #fafafa; padding: 12px; }
+  .sheet { background: #fff; border: 1px solid var(--line); padding: 10px 12px; }
+  .ctx { color: #9aa0aa; font-size: 12.5px; padding: 3px 0 3px 26px; position: relative; }
+  .ctx .n, .blk .n { position: absolute; left: 0; }
+  .ctx.h { text-align: center; font-style: italic; font-weight: 600; padding-left: 0; }
+  .blk { background: var(--block); border-left: 3px solid var(--blue); padding: 7px 10px; margin: 6px 0; }
+  .blk .lab { font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; gap: 8px; }
+  .blk .lab b { color: var(--ink); }
+  .blk .txt { position: relative; padding-left: 26px; font-size: 13px; margin-top: 3px; }
+  .blk.head .txt { text-align: center; font-style: italic; font-weight: 600; padding-left: 0; }
+  .link { color: var(--blue); font-size: 12px; white-space: nowrap; cursor: pointer; }
+  .seg { font-size: 11.5px; font-weight: 600; letter-spacing: .02em; color: var(--blue); text-transform: uppercase; margin: 4px 0 2px; }
+  .gap { text-align: center; color: var(--muted); font-size: 12px; margin: 10px -12px; border-top: 1px dashed #c7cbd3; border-bottom: 1px dashed #c7cbd3; padding: 4px 0; background: repeating-linear-gradient(135deg, #fff, #fff 6px, #f3f4f6 6px, #f3f4f6 12px); }
+  .toggle { display: inline-flex; border: 1px solid #cfd5e3; border-radius: 6px; overflow: hidden; font-size: 12px; }
+  .toggle span { padding: 1px 8px; }
+  .toggle .on { background: var(--blue); color: #fff; }
+  .foot { display: flex; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--line); background: #fff; }
+  .btn { flex: 1; text-align: center; padding: 8px; border-radius: 7px; border: 1px solid #cfd5e3; font-size: 13px; }
+  .btn.primary { background: var(--blue); color: #fff; border-color: var(--blue); font-weight: 600; flex: 2; }
+  .pill { display: inline-block; font-size: 11.5px; background: #eef2ff; color: #3730a3; border-radius: 9px; padding: 1px 8px; margin-top: 4px; }
+  .doc { background: #fff; border: 1px solid var(--line); padding: 12px 14px; font-size: 13px; }
+  .doc .p { position: relative; padding-left: 26px; margin: 4px 0; }
+  .doc .p .n { position: absolute; left: 0; }
+  .doc .hh { text-align: center; font-style: italic; font-weight: 600; margin: 6px 0; }
+  .bar { background: #fffbeb; border: 1px solid #fcd34d; color: #78350f; border-radius: 8px; padding: 8px 10px; font-size: 12.5px; margin-top: 10px; display: flex; justify-content: space-between; gap: 10px; align-items: center; }
+  .toast { background: #1f2937; color: #fff; border-radius: 8px; padding: 8px 12px; font-size: 12.5px; margin-top: 10px; display: flex; justify-content: space-between; }
+  .toast .link { color: #93c5fd; }
+  .notes { max-width: 1320px; margin-top: 28px; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px; }
+  .notes h3 { margin: 0 0 6px; font-size: 15px; }
+  .notes li { margin: 3px 0; }
+  .fill { background: #fef3c7; border: 1px solid #f59e0b; padding: 0 3px; border-radius: 2px; }
+</style>
+</head>
+<body>
+<h1>Required paragraphs that go elsewhere</h1>
+<p class="lede">Example: the document has <b>no 7.03.aia</b> (opened from a file, not the template). The examiner clicks
+<b>7.21.aia</b> with the cursor on the empty line after “Claims 1–5 are pending” and chooses <b>Insert with required paragraphs</b>. 7.03.aia belongs at the top under
+“Notice of Pre-AIA or AIA Status” (the first form paragraph in 94% of 11,967 real actions; under the same heading as 7.21.aia in 2%).
+The rest goes at the cursor. Numbers are shown as they will be after the insert.</p>
+
+<div class="row">
+
+  <!-- A -->
+  <div class="col">
+    <h2>A · The mini page shows both places, with a gap</h2>
+    <p class="why">The card stays “exactly what goes in, in document order”. It just has two stretches of page:
+      the status section at the top, a gap for everything in between, then the cursor.</p>
+    <div class="card">
+      <div class="page"><div class="sheet">
+        <div class="seg">At the top · under Notice of Pre-AIA or AIA Status</div>
+        <div class="ctx h">DETAILED ACTION</div>
+        <div class="ctx h">Notice of Pre-AIA or AIA Status</div>
+        <div class="blk">
+          <div class="lab"><span><b>07-03-aia</b> required by 07-21-aia</span><span class="link">Put at the cursor instead</span></div>
+          <div class="txt"><span class="n">1.</span>The present application, filed on or after March 16, 2013, is being examined under the first inventor to file provisions of the AIA.</div>
+        </div>
+        <div class="ctx"><span class="n">2.</span>Claims 1–5 are pending in this application.</div>
+        <div class="gap">⋯ the rest of the document, unchanged ⋯</div>
+        <div class="seg">At the cursor · after “Claims 1–5 are pending”</div>
+        <div class="blk head">
+          <div class="lab"><span>Section heading</span><span class="link">Remove</span></div>
+          <div class="txt">Claim Rejections - 35 USC § 103</div>
+        </div>
+        <div class="blk">
+          <div class="lab"><span><b>07-20-aia</b> statute, choose one</span><span class="toggle"><span class="on">07-20-aia</span><span>07-103</span></span></div>
+          <div class="txt"><span class="n">3.</span>The following is a quotation of 35 U.S.C. 103 which forms the basis for all obviousness rejections set forth in this Office action: …</div>
+        </div>
+        <div class="blk">
+          <div class="lab"><span><b>07-21-aia</b> the paragraph you chose</span></div>
+          <div class="txt"><span class="n">4.</span>Claim <span class="fill">[1]</span> is/are rejected under 35 U.S.C. 103 as being unpatentable over <span class="fill">[2]</span>.</div>
+        </div>
+      </div></div>
+      <div class="foot"><div class="btn primary">Insert heading + 3 paragraphs</div><div class="btn">Cancel</div></div>
+    </div>
+    <div class="toast"><span>Also added ¶ 1 (07-03-aia) at the top.</span><span class="link">Show</span></div>
+  </div>
+
+  <!-- B -->
+  <div class="col">
+    <h2>B · One list at the cursor; the far one is tagged</h2>
+    <p class="why">Simpler card: everything is listed as one stretch, and the far paragraph carries a tag saying where it will
+      really go. Less faithful to “exactly what the page will look like”, and the numbers jump.</p>
+    <div class="card">
+      <div class="page"><div class="sheet">
+        <div class="blk">
+          <div class="lab"><span><b>07-03-aia</b> required by 07-21-aia</span><span class="link">Change</span></div>
+          <div class="txt"><span class="n">1.</span>The present application, filed on or after March 16, 2013, is being examined under the first inventor to file provisions of the AIA.</div>
+          <span class="pill">Goes to the top, under Notice of Pre-AIA or AIA Status</span>
+        </div>
+        <div class="ctx"><span class="n">2.</span>Claims 1–5 are pending in this application.</div>
+        <div class="blk head">
+          <div class="lab"><span>Section heading</span><span class="link">Remove</span></div>
+          <div class="txt">Claim Rejections - 35 USC § 103</div>
+        </div>
+        <div class="blk">
+          <div class="lab"><span><b>07-20-aia</b> statute, choose one</span><span class="toggle"><span class="on">07-20-aia</span><span>07-103</span></span></div>
+          <div class="txt"><span class="n">3.</span>The following is a quotation of 35 U.S.C. 103 … </div>
+        </div>
+        <div class="blk">
+          <div class="lab"><span><b>07-21-aia</b> the paragraph you chose</span></div>
+          <div class="txt"><span class="n">4.</span>Claim <span class="fill">[1]</span> is/are rejected under 35 U.S.C. 103 as being unpatentable over <span class="fill">[2]</span>.</div>
+        </div>
+      </div></div>
+      <div class="foot"><div class="btn primary">Insert heading + 3 paragraphs</div><div class="btn">Cancel</div></div>
+    </div>
+  </div>
+
+  <!-- C -->
+  <div class="col">
+    <h2>C · Insert at the cursor now, offer the far one after<span class="rec">chosen</span></h2>
+    <p class="why">The card shows only the cursor stretch. After the insert, a bar under the document says the far paragraph is
+      missing and offers to add it there. Least to read up front, but the examiner finds out afterwards.</p>
+    <div class="doc">
+      <div class="hh">DETAILED ACTION</div>
+      <div class="p"><span class="n">1.</span>Claims 1–5 are pending in this application.</div>
+      <div class="hh">Claim Rejections - 35 USC § 103</div>
+      <div class="p"><span class="n">2.</span>The following is a quotation of 35 U.S.C. 103 …</div>
+      <div class="p"><span class="n">3.</span>Claim <span class="fill">[1]</span> is/are rejected under 35 U.S.C. 103 as being unpatentable over <span class="fill">[2]</span>.</div>
+    </div>
+    <div class="bar" style="opacity:.55"><span><i>(Not now: the bar under the paragraph is deferred.)</i> 07-21-aia needs <b>07-03-aia</b> (AIA status), and the document has none.</span><span><span class="link">Add at the top</span> · <span class="link">Not needed</span></span></div>
+  </div>
+
+</div>
+
+<div class="notes">
+  <h3>Decision (2026-12-19): option C, with the warning in the Outline tab</h3>
+  <ul>
+    <li><b>The card inserts only what goes at the cursor.</b> A required paragraph that belongs somewhere else is <b>not inserted</b> and gets no block in the card. The caution bar under the paragraph (drawn above, faded) is <b>not</b> part of this; maybe later.</li>
+    <li><b>Which requirements go elsewhere</b> (from 15,006 real actions; everything else shares the chosen paragraph’s heading 79–99% of the time):
+      <ul>
+        <li><b>7.03.aia</b> — the status section at the top; 24 form paragraphs require it (7.08.aia, 7.12.aia, 7.15.aia and its .01–.03, 7.16–7.18.aia, 7.20.aia and its variants, 7.21.aia and its variants, 7.22.aia, 7.23.aia, 7.27.aia, 7.40.02.aia, 7.67.aia, 7.68.aia, 7.104.aia). No pre-AIA note names 7.03.fti.</li>
+        <li><b>7.30.03.h, 7.30.03, 7.30.05, 7.30.06</b> when <b>7.34.23</b> needs them — the Claim Interpretation section, not the 112 one. Examiners use the “Claim Interpretation” <i>heading</i> instead of 7.30.03.h (917 actions to 11), so the heading counts as 7.30.03.h.</li>
+      </ul>
+      A short, explicit list in code (with this reasoning), not worked out from the Categories trees: the trees flag 103 requirements, real actions only these.</li>
+    <li><b>In the card</b> (suggested): one gray line where the chips are, so nothing is silently left out:
+      “07-03-aia goes at the top, not here. The Outline tab will list it while it’s missing.” If the document already has it, the existing “✓ 07-03-aia already in ¶ 1” chip.</li>
+    <li><b>The Outline notice</b> is a check on the whole document, run on every read like the Outline’s other notices, not something the insert adds. So it also catches 7.03.aia deleted later, or a document opened without it, and goes away by itself once the paragraph is in.
+      <ul>
+        <li><b>When:</b> a form paragraph in the document (FP_ bookmark with text) has an elsewhere requirement that is <i>must</i> and unconditional, and none of its options is in the document.</li>
+        <li><b>Kind:</b> <code>mistake</code> (red): an action mailed without it is wrong. A new <code>NOTICE_KIND.missingRequired</code> in <code>src/editor/notices.ts</code>.</li>
+        <li><b>Where:</b> at the top of the Outline, before the first heading, since the fix is at the top of the action. One notice per missing paragraph, naming everything that needs it:
+          <i>“¶ 07-03-aia (AIA status) is missing. ¶ 4 (07-21-aia) and ¶ 6 (07-22-aia) need it.”</i></li>
+        <li><b>Click:</b> goes to the first paragraph that needs it (the Outline’s <code>go(at)</code>).</li>
+        <li><b>Reads:</b> <code>outlineInfo()</code> needs each paragraph’s FP_ bookmark names (it has the blocks from <code>docInspect</code> already) and the heading texts.</li>
+      </ul></li>
+    <li><b>Not covered yet:</b> a regime mix (a 7.03.fti document with AIA rejections); requirements that go at the cursor but were deleted later; conditional ones (7.06).</li>
+  </ul>
+</div>
+</body>
+</html>

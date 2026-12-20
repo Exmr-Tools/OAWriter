@@ -39,4 +39,8 @@ export const NOTICE_KIND = {
   undisposed: 'todo',
   /** "The action doesn't say which claims are pending yet" (Claims). */
   pendingUnstated: 'todo',
+  /** "07-03-aia (AIA status) is missing. 07-21-aia needs it." (Outline, at the top). */
+  missingRequired: 'mistake',
+  /** "07-21-aia needs 07-20-aia or 07-103 before it." (Outline, at the top; red by the user's choice, 2026-12-19). */
+  missingNeighbour: 'mistake',
 } as const satisfies Record<string, NoticeKind>

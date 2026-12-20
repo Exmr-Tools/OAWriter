@@ -121,7 +121,7 @@ Escape all text for XML (`&`, `<`, `>`, `"`) and keep `xml:space="preserve"` on 
 **Why they matter:**
 - They match what OACS writes, so the office action looks like an OACS one to tools that read the
   bookmarks.
-- OAWriter's prerequisite checks (parked 2026-12-15, `docs/parked/fp-prerequisites/`) found the
+- OAWriter's requirement checks (called prerequisite checks until 2026-12-19; parked 2026-12-15, `docs/parked/fp-requirements/`) found the
   form paragraphs already inserted by their `FP_` bookmarks: the base name, optionally `_AIA` /
   `_FTI`, optionally `_2`, `_3`…, so keep exactly that naming: "7.03" is satisfied by
   `FP_07_03_AIA_2`.
@@ -215,6 +215,10 @@ await wordcraft.execute('oa.group', {
   result is `{ results: [...] }`, one per command.
 - **`oa.insertDocx` returns** the selection, `from` (where the insert starts), `paragraphs` (how many
   whole paragraphs went in; 0 for a paste-like insert) and `list` (whether it continued a list).
+- **One insert can carry several items** (a heading and form paragraphs: OAWriter's "Insert with
+  required paragraphs"). Build them into one .docx, in order, and insert it once: one group, one
+  Undo. OAWriter then selects the first fill-in of the item the examiner chose (`focus`), not of the
+  first item.
 - Calls from the web page are asynchronous. Run inserts one at a time (OAWriter queues them, `serial`
   in `docEditor.ts`) so two clicks can't interleave.
 

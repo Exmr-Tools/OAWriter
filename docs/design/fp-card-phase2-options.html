@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Insert-with-required card: "already in" and many-option choices</title>
+<style>
+  :root { --blue: #2f5fdc; --ink: #1d2433; --muted: #6b7280; --line: #e5e7eb; --block: #f6f7f9; }
+  * { box-sizing: border-box; }
+  body { font: 14px/1.45 -apple-system, "Segoe UI", system-ui, sans-serif; color: var(--ink); background: #eef0f3; margin: 0; padding: 28px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  h2.sec { font-size: 16px; margin: 30px 0 4px; }
+  .lede { color: var(--muted); max-width: 980px; margin: 0 0 18px; }
+  .row { display: flex; gap: 22px; align-items: flex-start; flex-wrap: wrap; }
+  .col { width: 340px; }
+  .col h3 { font-size: 14.5px; margin: 0 0 4px; }
+  .col .why { color: var(--muted); font-size: 13px; margin: 0 0 10px; min-height: 56px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 6px 24px rgba(0,0,0,.08); overflow: hidden; }
+  .title { padding: 10px 12px; border-bottom: 1px solid var(--line); font-weight: 600; font-size: 13px; }
+  .page { background: #fafafa; padding: 12px; }
+  .sheet { background: #fff; border: 1px solid var(--line); padding: 10px 12px; }
+  .blk { background: var(--block); border-left: 3px solid var(--blue); padding: 7px 10px; margin: 6px 0; }
+  .blk .lab { font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+  .blk .lab b { color: var(--ink); }
+  .blk .txt { font-size: 13px; margin-top: 3px; }
+  .blk.head .txt { text-align: center; font-style: italic; font-weight: 600; }
+  .ghost { border-left: 3px solid #d1d5db; padding: 4px 10px; margin: 6px 0; font-size: 12.5px; color: #9aa0aa; }
+  .ghost .txt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .link { color: var(--blue); font-size: 12px; white-space: nowrap; cursor: pointer; }
+  .toggle { display: inline-flex; border: 1px solid #cfd5e3; border-radius: 6px; overflow: hidden; font-size: 12px; }
+  .toggle span { padding: 1px 8px; }
+  .toggle .on { background: var(--blue); color: #fff; }
+  select { font-size: 12px; padding: 1px 4px; border: 1px solid #cfd5e3; border-radius: 6px; background: #fff; max-width: 190px; }
+  .fill { background: #fef3c7; border-radius: 2px; padding: 0 2px; font-family: system-ui, sans-serif; font-size: 11.5px; font-weight: 600; }
+  .add { border: 1px dashed #c7cbd3; border-radius: 4px; padding: 4px 10px; margin: 6px 0; font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+  .add b { color: var(--ink); font-weight: 600; }
+  .quiet { color: var(--muted); font-size: 12px; margin: 8px 0 0; }
+  .foot { display: flex; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--line); background: #fff; }
+  .btn { flex: 1; text-align: center; padding: 8px; border-radius: 7px; border: 1px solid #cfd5e3; font-size: 13px; }
+  .btn.primary { background: var(--blue); color: #fff; border-color: var(--blue); font-weight: 600; flex: 2; }
+</style>
+</head>
+<body>
+<h1>Insert-with-required card: “already in” and many-option choices</h1>
+<p class="lede">Two open questions for phase 2. The example for the first one: the document already has 07-20-aia (the
+103 statute) from an earlier rejection. The examiner inserts 07-21-aia again, under a new 103 heading. The card has nothing
+to insert for the statute. How (or whether) should it say so?</p>
+
+<h2 class="sec">1 · A requirement the document already meets</h2>
+<div class="row">
+  <div class="col">
+    <h3>A · Say nothing</h3>
+    <p class="why">Met requirements don't appear. The card shows only what goes in. Simplest, but the examiner can't tell
+      the card noticed the statute.</p>
+    <div class="card">
+      <div class="title">Insert 07-21-aia with required paragraphs</div>
+      <div class="page"><div class="sheet">
+        <div class="blk head"><div class="lab"><b>Section heading</b><span class="link">Remove</span></div><div class="txt">Claim Rejections - 35 USC § 103</div></div>
+        <div class="add"><span><b>07-06</b> Notice re prior art available under both pre-AIA and AIA</span><span class="link">Add</span></div>
+        <div class="blk"><div class="lab"><span><b>07-21-aia</b>, the paragraph you chose</span></div><div class="txt">Claim <span class="fill">[1]</span> is/are rejected under 35 U.S.C. 103 as being unpatentable over <span class="fill">[2]</span>.</div></div>
+      </div></div>
+      <div class="foot"><span class="btn primary">Insert heading + 1 paragraph</span><span class="btn">Cancel</span></div>
+    </div>
+  </div>
+
+  <div class="col">
+    <h3>B · A faded line in its place</h3>
+    <p class="why">Where the statute would go, one gray line with no box and no button: what meets it. It reads as “not
+      going in” without being a chip.</p>
+    <div class="card">
+      <div class="title">Insert 07-21-aia with required paragraphs</div>
+      <div class="page"><div class="sheet">
+        <div class="blk head"><div class="lab"><b>Section heading</b><span class="link">Remove</span></div><div class="txt">Claim Rejections - 35 USC § 103</div></div>
+        <div class="add"><span><b>07-06</b> Notice re prior art available under both pre-AIA and AIA</span><span class="link">Add</span></div>
+        <div class="ghost"><div class="txt">Statute: 07-20-aia is already in the document</div></div>
+        <div class="blk"><div class="lab"><span><b>07-21-aia</b>, the paragraph you chose</span></div><div class="txt">Claim <span class="fill">[1]</span> is/are rejected under 35 U.S.C. 103 as being unpatentable over <span class="fill">[2]</span>.</div></div>
+      </div></div>
+      <div class="foot"><span class="btn primary">Insert heading + 1 paragraph</span><span class="btn">Cancel</span></div>
+    </div>
+  </div>
+
+  <div class="col">
+    <h3>C · One line under the page</h3>
+    <p class="why">The page shows only what goes in. One quiet sentence under it lists everything already met, in a single
+      place.</p>
+    <div class="card">
+      <div class="title">Insert 07-21-aia with required paragraphs</div>
+      <div class="page"><div class="sheet">
+        <div class="blk head"><div class="lab"><b>Section heading</b><span class="link">Remove</span></div><div class="txt">Claim Rejections - 35 USC § 103</div></div>
+        <div class="add"><span><b>07-06</b> Notice re prior art available under both pre-AIA and AIA</span><span class="link">Add</span></div>
+        <div class="blk"><div class="lab"><span><b>07-21-aia</b>, the paragraph you chose</span></div><div class="txt">Claim <span class="fill">[1]</span> is/are rejected under 35 U.S.C. 103 as being unpatentable over <span class="fill">[2]</span>.</div></div>
+      </div>
+      <p class="quiet">Already in the document: 07-20-aia (statute).</p></div>
+      <div class="foot"><span class="btn primary">Insert heading + 1 paragraph</span><span class="btn">Cancel</span></div>
+    </div>
+  </div>
+</div>
+
+<h2 class="sec">2 · Choices with many options, without checkboxes</h2>
+<p class="lede">“One of” with up to 4 options stays a toggle. With more, the toggle becomes a dropdown. “One or more of”
+(14-24 needs one or more of 20 follow-ups) uses the Add-row pattern: each reason picked is its own block with Remove, and a
+dashed row below adds another.</p>
+<div class="row">
+  <div class="col">
+    <h3>“One of”, more than 4 options</h3>
+    <p class="why">07-39-01 (final rejection, pro se) needs one of 8 “action is final” paragraphs. Same block, with a dropdown where the toggle was. Changing it swaps the text.</p>
+    <div class="card">
+      <div class="title">Insert 07-39-01 with required paragraphs</div>
+      <div class="page"><div class="sheet">
+        <div class="blk"><div class="lab"><span><b>Final</b>, choose one</span>
+          <select><option>07-39 Action Is Final</option><option>07-40 Necessitated by Amendment</option><option>07-40-01 Necessitated by IDS With Fee</option><option>…</option></select></div>
+          <div class="txt">THIS ACTION IS MADE FINAL. Applicant is reminded of the extension of time policy as set forth in 37 CFR 1.136(a). …</div></div>
+        <div class="blk"><div class="lab"><span><b>07-39-01</b>, the paragraph you chose</span></div><div class="txt">This action is a final rejection and closes the prosecution of this application. Applicant’s reply under 37 CFR 1.113 to this action is limited to …</div></div>
+      </div></div>
+      <div class="foot"><span class="btn primary">Insert 2 paragraphs</span><span class="btn">Cancel</span></div>
+    </div>
+  </div>
+
+  <div class="col">
+    <h3>“One or more of”, many options</h3>
+    <p class="why">14-24 needs one or more of 20 follow-ups. Each one picked is a block, with Remove while there are others. The dashed row adds another from a dropdown. 14-26 (a sub-heading) brings its own “one or more” reasons, shown in its branch.</p>
+    <div class="card">
+      <div class="title">Insert 14-24 with required paragraphs</div>
+      <div class="page"><div class="sheet">
+        <div class="blk"><div class="lab"><span><b>14-24</b>, the paragraph you chose</span></div><div class="txt">The terminal disclaimer filed on <span class="fill">[1]</span> disclaiming the terminal portion of any patent granted on this application which would extend beyond the expiration date of <span class="fill">[2]</span> has been reviewed and is NOT accepted.</div></div>
+        <div class="blk"><div class="lab"><span><b>Why not accepted</b>, one or more</span></div><div class="txt">The terminal disclaimer does not comply with 37 CFR 1.321 because:</div></div>
+        <div class="blk" style="margin-left:14px"><div class="lab"><span><b>Reason</b>, one or more</span><span class="link">Remove</span></div><div class="txt">The person who has signed the disclaimer has not stated the extent of the applicant's or assignee’s interest in the application/patent. See 37 CFR 1.321(b)(3).</div></div>
+        <div class="blk" style="margin-left:14px"><div class="lab"><span><b>Reason</b>, one or more</span><span class="link">Remove</span></div><div class="txt">It is directed to a particular claim or claims, which is not acceptable, since “the disclaimer must be of a terminal portion of the term of the entire patent …”</div></div>
+        <div class="add" style="margin-left:14px"><span><b>Another reason</b> <select><option>Choose…</option><option>14-26-03</option><option>14-26-04</option><option>…</option></select></span></div>
+        <div class="add"><span><b>Another follow-up</b> <select><option>Choose…</option><option>14-27-01</option><option>14-30-01</option><option>…</option></select></span></div>
+      </div></div>
+      <div class="foot"><span class="btn primary">Insert 3 paragraphs</span><span class="btn">Cancel</span></div>
+    </div>
+  </div>
+</div>
+</body>
+</html>
