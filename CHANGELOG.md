@@ -13,6 +13,10 @@ the welcome dialog.
 - **MAJOR** (0.x → 1.0.0): OAWriter is ready for other examiners to rely on. While it starts with 0,
   anything may still change.
 
+**When to bump:** every merge to `main` deploys, so every pull request that changes the deployed
+app (`src/`, `public/`, `index.html`, dependencies) bumps the version: PATCH for fixes, MINOR for
+features or changed behavior. Pull requests that only change docs, tests or CI don't bump.
+
 To release a version, in the pull request that ships it:
 
 1. Change `"version"` in `package.json` and run `npm install` (it updates `package-lock.json`).
