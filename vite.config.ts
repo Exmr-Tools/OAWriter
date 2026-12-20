@@ -32,17 +32,6 @@ const cspPlugin = (): Plugin => ({
 // The version shown in the welcome dialog, from package.json (read here, so `npx vite build` has it too).
 const APP_VERSION: string = JSON.parse(readFileSync(path.resolve(__dirname, 'package.json'), 'utf8')).version
 
-// The WordCraft release our copy is based on, from the "Based on:" line that scripts/sync-wordcraft.sh
-// writes into public/wordcraft/VERSION. Empty if the line isn't there: the welcome dialog then leaves it out.
-const WORDCRAFT_VERSION = (() => {
-  try {
-    const text = readFileSync(path.resolve(__dirname, 'public/wordcraft/VERSION'), 'utf8')
-    return /^Based on: WordCraft (\S+)$/m.exec(text)?.[1] ?? ''
-  } catch {
-    return ''
-  }
-})()
-
 // The editor's unpacked WebAssembly size, so its download shows a percentage even when the server
 // compresses it (oa-host.js, ?wasmSize=). 0 if the file isn't there: megabytes are shown instead.
 const WASM_SIZE = (() => {
@@ -57,7 +46,6 @@ export default defineConfig({
   base: '/OAWriter/',
   define: {
     __APP_VERSION__: JSON.stringify(APP_VERSION),
-    __WORDCRAFT_VERSION__: JSON.stringify(WORDCRAFT_VERSION),
     __WASM_SIZE__: JSON.stringify(WASM_SIZE),
   },
   plugins: [react(), tailwindcss(), cspPlugin()],

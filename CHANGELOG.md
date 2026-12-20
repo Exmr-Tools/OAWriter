@@ -6,7 +6,7 @@ editor itself behaves is recorded in `docs/wordcraft-changes.md`.
 ## How versions work
 
 OAWriter's version is MAJOR.MINOR.PATCH ("semantic versioning"), set in `package.json` and shown in
-the welcome dialog next to the WordCraft release the editor is based on.
+the welcome dialog.
 
 - **PATCH** (0.2.0 → 0.2.1): bug fixes only.
 - **MINOR** (0.2.0 → 0.3.0): new features or changed behavior.
@@ -45,7 +45,6 @@ Everything merged since the first version (pull requests #1–#9).
   in only the item clicked; numbering continues after a form paragraph's own unnumbered items; each insert leaves one
   empty line below it, numbered when the insert is.
 - **Fixed:** a "could not load fonts" error on every visit after the first.
-- The welcome dialog now also shows the WordCraft release the editor is based on.
 - **Form paragraph data:** "prerequisites" are now *requirements*: what a note says must go before
   a form paragraph, after it ("must be followed by", "conclude with") or with it, how strongly
   (must / should / may), and whether the examiner picks one or several. A generated master list

@@ -1,5 +1,4 @@
 WordCraft web build from our copy (OAWriter_local)
-Based on: WordCraft 0.19.1
 Source: our WordCraft copy (private), branch oawriter at 5d658dc0 + uncommitted changes
 Built: 2026-12-15T21:35:22Z (--release)
 Our changes to WordCraft: docs/oawriter.md in that repo

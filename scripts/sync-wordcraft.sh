@@ -55,13 +55,10 @@ done
 cp "$wc"/assets/fonts/OFL-*.txt "$out/licenses/"
 
 commit="$(git -C "$wc" rev-parse --short HEAD)"
-# The WordCraft release our copy is based on (the workspace version), shown in the welcome dialog.
-base="$(sed -n 's/^version = "\(.*\)"/\1/p' "$wc/Cargo.toml" | head -1)"
 branch="$(git -C "$wc" rev-parse --abbrev-ref HEAD)"
 dirty="$(git -C "$wc" status --porcelain | grep -q . && echo ' + uncommitted changes' || true)"
 {
   echo "WordCraft web build from our copy (OAWriter_local)"
-  echo "Based on: WordCraft $base"
   echo "Source: our WordCraft copy (private), branch $branch at $commit$dirty"
   echo "Built: $(date -u +%Y-%m-%dT%H:%M:%SZ) (${mode[*]:-dev})"
   echo "Our changes to WordCraft: docs/oawriter.md in that repo"
