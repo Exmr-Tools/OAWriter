@@ -137,6 +137,8 @@ export interface FragmentBody {
    * 'center', 'heading'.
    */
   kinds: string[]
+  /** Each item's paragraphs: [first, end) indexes into `paragraphs` (empty for an item with no text). */
+  ranges: [number, number][]
 }
 
 /** The paragraphs for `items`, in order. `taken`: bookmark names already in the document. */
@@ -145,11 +147,13 @@ export function fragmentBody(items: InsertItem[], taken: Iterable<string> = []):
   const paragraphs: string[] = []
   const bookmarks: string[] = []
   const kinds: string[] = []
+  const ranges: [number, number][] = []
   let first: FragmentBody['first'] | null = null
   let hasFields = false
   let id = 1
 
   for (const item of items) {
+    const from = paragraphs.length
     const name = uniqueBookmark(item.kind === 'fp' ? bookmarkName(item.paragraph.id) : headingBookmarkName(item.label), names)
     names.add(name)
     bookmarks.push(name)
@@ -164,6 +168,7 @@ export function fragmentBody(items: InsertItem[], taken: Iterable<string> = []):
         `<w:p><w:pPr><w:keepNext/><w:spacing w:line="480" w:lineRule="auto"/><w:jc w:val="center"/></w:pPr>` +
           start + run('<w:b/><w:bCs/><w:i/><w:iCs/>', text(item.label)) + end + '</w:p>',
       )
+      ranges.push([from, paragraphs.length])
       continue
     }
 
@@ -181,8 +186,9 @@ export function fragmentBody(items: InsertItem[], taken: Iterable<string> = []):
           '</w:p>',
       )
     })
+    ranges.push([from, paragraphs.length])
   }
-  return { paragraphs, bookmarks, first: first ?? { kind: 'para' }, hasFields, kinds }
+  return { paragraphs, bookmarks, first: first ?? { kind: 'para' }, hasFields, kinds, ranges }
 }
 
 /**

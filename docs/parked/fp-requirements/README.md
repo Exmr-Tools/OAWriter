@@ -1,4 +1,17 @@
-# Parked: form paragraph prerequisites (2026-12-15)
+# Parked: form paragraph requirements (2026-12-15)
+
+> **Built again 2026-12-19,** with a new design: the split Insert button and the card
+> (`src/components/form-paragraphs/RequirementsCard.tsx`, planned by `requirementsPlan.ts`), and the
+> Outline's notices for missing required paragraphs (`src/editor/missingRequired.ts`). See
+> `CHANGELOG.md` (0.2.0) and `docs/docx-migration.md`. This folder is kept as history.
+
+> **Renamed 2026-12-19:** "prerequisites" are now **requirements**, and they include the form
+> paragraphs a note says go *after* (or *with*) a paragraph, not only before it. The folder was
+> `docs/parked/fp-prerequisites/`. The data field is now `requirements` (`FpRequirement`:
+> `position`, `strength`, `pick`, `ids`, `options`, `when`, `approximate`); see
+> `docs/fp-requirements.md` for the master list. The text below and the code copies in `code/`
+> are as they were when parked, so they still say "prerequisite", `FpPrereq` and `alternatives`
+> (`alternatives: true` is now `pick: 'one'`).
 
 **Status:** removed from the app on 2026-12-15 at the user's request, to be re-implemented later.
 Clicking Insert on a form paragraph or heading now inserts that item, and only it, at the caret:
@@ -8,8 +21,8 @@ This folder holds everything needed to bring it back: the design decisions made 
 mock-ups, and the code (as `.txt` copies, so they aren't built or run as tests).
 
 **Kept in the app**, because they're data, not the insert feature:
-- The parser that reads prerequisites out of Examiner's Notes (`scripts/fpParse.ts`, with its tests),
-  and the `prerequisites` field it writes into `src/data/form-paragraphs.json`
+- The parser that reads prerequisites (now requirements) out of Examiner's Notes (`scripts/fpParse.ts`, with its tests),
+  and the `prerequisites` field (now `requirements`) it writes into `src/data/form-paragraphs.json`
   (`FpPrereq` in `src/types/formParagraph.ts`: `ids`, `options`, `alternatives`, `when`, `note`).
   It was rewritten this session (see "Parser" below). Nothing in the app reads it now.
 - The WordCraft copy's list options used by the anchored inserts (`listBelow`, and the fallback to the

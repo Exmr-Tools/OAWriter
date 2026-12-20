@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Insert-with-required card: with and without paragraph numbers</title>
+<style>
+  :root { --blue: #2f5fdc; --ink: #1d2433; --muted: #6b7280; --line: #e5e7eb; --block: #f6f7f9; }
+  * { box-sizing: border-box; }
+  body { font: 14px/1.45 -apple-system, "Segoe UI", system-ui, sans-serif; color: var(--ink); background: #eef0f3; margin: 0; padding: 28px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .lede { color: var(--muted); max-width: 900px; margin: 0 0 22px; }
+  .row { display: flex; gap: 26px; align-items: flex-start; flex-wrap: wrap; }
+  .col { width: 400px; }
+  .col h2 { font-size: 15px; margin: 0 0 4px; }
+  .col .why { color: var(--muted); font-size: 13px; margin: 0 0 10px; min-height: 40px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 6px 24px rgba(0,0,0,.08); overflow: hidden; }
+  .title { padding: 10px 12px; border-bottom: 1px solid var(--line); font-weight: 600; font-size: 13px; }
+  .page { background: #fafafa; padding: 12px; }
+  .sheet { background: #fff; border: 1px solid var(--line); padding: 10px 12px; }
+  .ctx { color: #9aa0aa; font-size: 12.5px; padding: 3px 0; position: relative; }
+  .num .ctx, .num .blk .txt { padding-left: 26px; }
+  .n { position: absolute; left: 0; }
+  .blk { background: var(--block); border-left: 3px solid var(--blue); padding: 7px 10px; margin: 6px 0; }
+  .blk .lab { font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+  .blk .lab b { color: var(--ink); }
+  .blk .txt { position: relative; font-size: 13px; margin-top: 3px; }
+  .blk.head .txt { text-align: center; font-style: italic; font-weight: 600; padding-left: 0 !important; }
+  .link { color: var(--blue); font-size: 12px; white-space: nowrap; cursor: pointer; }
+  .toggle { display: inline-flex; border: 1px solid #cfd5e3; border-radius: 6px; overflow: hidden; font-size: 12px; }
+  .toggle span { padding: 1px 8px; }
+  .toggle .on { background: var(--blue); color: #fff; }
+  .fill { background: #fef3c7; border-radius: 2px; padding: 0 2px; font-family: system-ui, sans-serif; font-size: 11.5px; font-weight: 600; }
+  .opt { font-size: 12.5px; color: var(--ink); margin: 8px 0 2px; }
+  .opt small { color: var(--muted); display: block; padding-left: 22px; }
+  .gray { color: var(--muted); font-size: 12.5px; margin: 8px 0 0; }
+  .foot { display: flex; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--line); background: #fff; }
+  .btn { flex: 1; text-align: center; padding: 8px; border-radius: 7px; border: 1px solid #cfd5e3; font-size: 13px; }
+  .btn.primary { background: var(--blue); color: #fff; border-color: var(--blue); font-weight: 600; flex: 2; }
+  .notes { max-width: 860px; margin-top: 28px; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px; }
+  .notes h3 { margin: 0 0 6px; font-size: 15px; }
+  .notes li { margin: 3px 0; }
+</style>
+</head>
+<body>
+<h1>Insert-with-required card: with and without paragraph numbers</h1>
+<p class="lede">The same insert both ways. The examiner selects 07-21-aia with the cursor on the empty line after
+“Claims 1–5 are pending in this application” and clicks <i>Insert with required paragraphs</i>. 07-03-aia isn't in the
+document. Everything else is the same in the two cards, including the gray line for 07-03-aia. The “already in”
+line is left out here, since how it looks is for phase 2.</p>
+
+<div class="row">
+
+  <!-- A: with numbers -->
+  <div class="col">
+    <h2>A · With numbers</h2>
+    <p class="why">Each block shows the number it will get, continuing from the paragraph above the cursor.</p>
+    <div class="card num">
+      <div class="title">Insert 07-21-aia with required paragraphs</div>
+      <div class="page"><div class="sheet">
+        <div class="ctx"><span class="n">2.</span>Claims 1–5 are pending in this application.</div>
+
+        <div class="blk head">
+          <div class="lab"><b>Section heading</b><span class="link">Remove</span></div>
+          <div class="txt">Claim Rejections - 35 USC § 103</div>
+        </div>
+
+        <div class="blk">
+          <div class="lab"><span><b>Statute</b>, choose one</span><span class="toggle"><span class="on">07-20-aia</span><span>07-103</span></span></div>
+          <div class="txt"><span class="n">3.</span>The following is a quotation of 35 U.S.C. 103 which forms the basis for all obviousness rejections set forth in this Office action: …</div>
+        </div>
+
+        <div class="blk">
+          <div class="lab"><span><b>07-21-aia</b>, the paragraph you chose</span></div>
+          <div class="txt"><span class="n">4.</span>Claim <span class="fill">[1]</span> is/are rejected under 35 U.S.C. 103 as being unpatentable over <span class="fill">[2]</span>.</div>
+        </div>
+
+        <div class="opt"><label><input type="checkbox"> 07-06 Notice re prior art available under both pre-AIA and AIA</label>
+          <small>Only if: the application claims priority to, or the benefit of, an application filed before March 16, 2013</small></div>
+
+        <p class="gray">07-03-aia goes at the top, not here. The Outline tab will list it while it's missing.</p>
+      </div></div>
+      <div class="foot"><span class="btn primary">Insert heading + 2 paragraphs</span><span class="btn">Cancel</span></div>
+    </div>
+  </div>
+
+  <!-- B: without numbers -->
+  <div class="col">
+    <h2>B · Without numbers</h2>
+    <p class="why">The same blocks in the same order, with no numbers. The gray line above still shows where they go.</p>
+    <div class="card">
+      <div class="title">Insert 07-21-aia with required paragraphs</div>
+      <div class="page"><div class="sheet">
+        <div class="ctx">After: Claims 1–5 are pending in this application.</div>
+
+        <div class="blk head">
+          <div class="lab"><b>Section heading</b><span class="link">Remove</span></div>
+          <div class="txt">Claim Rejections - 35 USC § 103</div>
+        </div>
+
+        <div class="blk">
+          <div class="lab"><span><b>Statute</b>, choose one</span><span class="toggle"><span class="on">07-20-aia</span><span>07-103</span></span></div>
+          <div class="txt">The following is a quotation of 35 U.S.C. 103 which forms the basis for all obviousness rejections set forth in this Office action: …</div>
+        </div>
+
+        <div class="blk">
+          <div class="lab"><span><b>07-21-aia</b>, the paragraph you chose</span></div>
+          <div class="txt">Claim <span class="fill">[1]</span> is/are rejected under 35 U.S.C. 103 as being unpatentable over <span class="fill">[2]</span>.</div>
+        </div>
+
+        <div class="opt"><label><input type="checkbox"> 07-06 Notice re prior art available under both pre-AIA and AIA</label>
+          <small>Only if: the application claims priority to, or the benefit of, an application filed before March 16, 2013</small></div>
+
+        <p class="gray">07-03-aia goes at the top, not here. The Outline tab will list it while it's missing.</p>
+      </div></div>
+      <div class="foot"><span class="btn primary">Insert heading + 2 paragraphs</span><span class="btn">Cancel</span></div>
+    </div>
+  </div>
+
+</div>
+
+<div class="notes">
+  <h3>What the numbers cost</h3>
+  <ul>
+    <li>WordCraft numbers the paragraphs (Patent examiner numbering). The card would have to predict the same numbers outside the engine: lists that continue past headings, quotes and sub-items that aren't numbered, the title-bar switch being off, a list that restarts, and the cursor sitting in a table or on a heading.</li>
+    <li>Any later change to how WordCraft numbers has to be copied into the card, or the card shows numbers the document won't have. A wrong number is worse than none.</li>
+    <li>Without numbers, the card needs only the text of the paragraph above the cursor (one line, “After: …”) to show where the paragraphs go.</li>
+    <li>The Outline notice (“¶ 4 (07-21-aia) … need it”) has a smaller form of the same question: it names paragraphs already in the document, so it can ask the engine for their numbers instead of predicting them. Whether WordCraft's document reading gives the shown number, and not just which list the paragraph is in, gets checked in phase 3. If it doesn't, the notice can name the paragraph by its form paragraph alone (“07-21-aia and 07-22-aia need it”).</li>
+  </ul>
+</div>
+</body>
+</html>

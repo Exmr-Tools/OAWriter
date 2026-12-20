@@ -8,6 +8,9 @@ import { DocxEditorHost } from '@/editor/DocxEditorHost'
 import { EditorContext } from '@/editor/EditorContext'
 import { downloadFile, type DocEditor } from '@/editor/docEditor'
 import { fragmentBody, fragmentDocx, type FragmentBody } from '@/editor/fpDocx'
+import { bookmarkIndex } from '@/editor/fpBookmarks'
+import { docStateOf } from '@/components/form-paragraphs/docState'
+import { loadFormParagraphs } from '@/data/loadFormParagraphs'
 import { fileNameFor, formatAppNumber, getCustomProps } from '@/editor/docProps'
 import { PLACEHOLDER_PROPS } from '@/editor/docPropsXml'
 import { clearCurrentDoc, loadCurrentDoc } from '@/editor/persist'
@@ -213,19 +216,29 @@ export function OAEditor() {
       templateRef.current = null
       throw e
     }))
+    let index: Promise<Map<string, string>> | null = null
     return {
-      async insert(item) {
+      async read() {
+        index ??= loadFormParagraphs().then((i) => bookmarkIndex(i.byId.keys()))
+        return docStateOf(await editor.outlineInfo(), await index)
+      },
+      async insert(items, focus = 0) {
         try {
           const template = await getTemplate()
           let body: FragmentBody | null = null
           const placed = await editor.insertDocx((taken) => {
-            body = fragmentBody([item], taken)
+            body = fragmentBody(items, taken)
             if (body.paragraphs.length === 0) return null
             return { bytes: fragmentDocx(template, body), paragraphs: body.paragraphs.length, kinds: body.kinds }
           })
-          // Ready to type: its first fill-in.
-          if (placed && (body as FragmentBody | null)?.hasFields) {
-            await editor.nextFillin(false, { from: placed.start, to: placed.start + placed.paragraphs })
+          // Ready to type: the first fill-in of the paragraph the examiner chose (items[focus]), else
+          // the insert's first.
+          const b = body as FragmentBody | null
+          if (placed && b?.hasFields) {
+            const item = items[focus]
+            const [from, to] = b.ranges[focus] ?? [0, 0]
+            const own = item?.kind === 'fp' && item.paragraph.fields.length > 0 && to > from
+            await editor.nextFillin(false, own ? { from: placed.start + from, to: placed.start + to } : { from: placed.start, to: placed.start + placed.paragraphs })
           }
           editor.focus()
         } catch (e) {

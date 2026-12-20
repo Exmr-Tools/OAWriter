@@ -92,7 +92,7 @@ test('while a rejection is written, the Outline lists its claims and flags one d
   await page.keyboard.press('Enter')
   await page.getByLabel('Search form paragraphs').fill('7.21.aia')
   await page.getByText('(07-21-aia)', { exact: true }).first().click()
-  await page.getByRole('button', { name: /^Insert \d/ }).click()
+  await page.getByRole('button', { name: /^Insert (¶ )?\d/ }).click()
   await expect(page.getByTestId('fp-panel')).toHaveAttribute('data-inserts', '1', { timeout: ci(20_000) })
   const statement = await blockIndex(frame, 'Claim [ 1 ] is/are rejected under 35 U.S.C. 103 as being unpatentable over [ 2 ].')
 
@@ -248,4 +248,55 @@ test('claims allowed but also rejected get a warning once the caret leaves, unti
   await activity(page)
   await expect(rows).toHaveText(['Claim 3 · allowed'], { timeout: ci(10_000) })
   await expect(warning).toHaveCount(0)
+})
+
+// ── Required paragraphs (src/editor/missingRequired.ts) ──
+
+async function insertOnly(page: Page, id: string, display: string, n: number) {
+  await page.getByRole('tab', { name: 'Form paragraphs' }).click()
+  await page.getByLabel('Search form paragraphs').fill(id)
+  await page.getByText(`(${display})`, { exact: true }).first().click()
+  await page.getByRole('button', { name: /^Insert (¶ )?\d/ }).click()
+  await expect(page.getByTestId('fp-panel')).toHaveAttribute('data-inserts', String(n), { timeout: ci(20_000) })
+  await page.getByRole('tab', { name: 'Outline' }).click()
+}
+
+const missing = (page: Page) => page.getByTestId('outline-missing')
+/** The notices' text (without the screen reader's "Mistake: "). */
+const missingText = (page: Page) => missing(page).locator('[data-notice-text]')
+
+test('the Outline flags required paragraphs that are missing, goes to the one that needs them, and clears once they’re in', async ({ page }) => {
+  const frame = await openApp(page)
+  await focusAt(page, frame, 0, 0)
+  await insertOnly(page, '7.21.aia', '07-21-aia', 1)
+  await expect(missingText(page)).toHaveText(
+    ['07-03-aia (AIA status) is missing. 07-21-aia needs it.', '07-21-aia needs 07-20-aia or 07-103 before it.'],
+    { timeout: ci(10_000) },
+  )
+  await expect(missing(page).first()).toHaveAttribute('data-kind', 'mistake')
+
+  // The notice goes to 07-21-aia.
+  const fp = (await blocks(frame)).findIndex((b) => b.text?.startsWith('Claim'))
+  await missing(page).nth(1).click()
+  await expect.poll(async () => (await wc<{ focus: { path: number[] } }>(frame, 'document.selection')).focus.path).toEqual([fp])
+
+  // 07-20-aia anywhere meets 07-21-aia's requirement (here it goes in below it, at the caret); the
+  // notice names what needs 07-03-aia in document order.
+  await insertOnly(page, '7.20.aia', '07-20-aia', 2)
+  await expect(missingText(page)).toHaveText(['07-03-aia (AIA status) is missing. 07-21-aia and 07-20-aia need it.'], { timeout: ci(10_000) })
+})
+
+test('a Claim Interpretation heading counts as 07-30-03-h for 07-34-23; the rest of the set is listed', async ({ page }) => {
+  const frame = await openApp(page)
+  await focusAt(page, frame, 0, 0)
+  await typeText(page, frame, 'Claim Interpretation')
+  await wc(frame, 'para.set', { props: { align: 'center' } })
+  await page.keyboard.press('Enter')
+  await wc(frame, 'para.set', { props: { align: 'left' } })
+  await page.waitForTimeout(ci(250))
+  await insertOnly(page, '7.34.23', '07-34-23', 1)
+  const texts = async () => (await missingText(page).allTextContents()).filter((t) => t.includes('(Claim Interpretation)'))
+  await expect
+    .poll(texts, { timeout: ci(10_000) })
+    .toEqual(['07-30-03 (Claim Interpretation) is missing. 07-34-23 needs it.', '07-30-05 (Claim Interpretation) is missing. 07-34-23 needs it.'])
 })

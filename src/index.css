@@ -63,6 +63,19 @@
   .oa-indeterminate { animation-duration: 4s; }
 }
 
+/* ─── Insert-with-required card: rises from the bottom of the form paragraph panel ─────────────── */
+
+@keyframes oa-rise {
+  from { transform: translateY(16px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+.oa-rise {
+  animation: oa-rise 160ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .oa-rise { animation: none; }
+}
+
 /* ─── 98.css-style tree view (FP panel) ────────────────────────────────────── */
 
 ul.tree-view {

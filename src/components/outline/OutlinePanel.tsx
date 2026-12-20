@@ -1,6 +1,10 @@
-import { useCallback, useMemo } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { DocEditor } from '@/editor/docEditor'
-import { buildOutline, headingLabels } from '@/editor/outline'
+import { buildOutline, claimBlocksOf, headingLabels } from '@/editor/outline'
+import { bookmarkIndex, fpsInDocument } from '@/editor/fpBookmarks'
+import { withHeadingFps } from '@/editor/headingFps'
+import { missingNeighbourNotice, missingNeighbours, missingRequired, missingRequiredNotice, type MissingNeighbour, type MissingRequired } from '@/editor/missingRequired'
+import { loadFormParagraphs, type FormParagraphIndex } from '@/data/loadFormParagraphs'
 import { dispositionRow, rejectionRow, statementlessRow, unlistedNotice, unstatedNotice, unwrittenNotice } from '@/editor/claims'
 import { Notice, PanelError } from '@/components/outline/Notes'
 import { NOTICE_KIND } from '@/editor/notices'
@@ -17,15 +21,65 @@ interface OutlinePanelProps {
 /** The document's sections (headings) and their rejections; click one to go there. */
 export function OutlinePanel({ editor, version }: OutlinePanelProps) {
   const labels = useMemo(() => headingLabels(CATEGORIES, CATEGORIES_AIA), [])
+  // The form paragraphs (a separate chunk), for the check on required paragraphs that go elsewhere.
+  const [fps, setFps] = useState<{ index: FormParagraphIndex; bookmarks: Map<string, string> } | null>(null)
+  useEffect(() => {
+    let live = true
+    loadFormParagraphs().then(
+      (index) => live && setFps({ index, bookmarks: bookmarkIndex(index.byId.keys()) }),
+      () => {},
+    )
+    return () => {
+      live = false
+    }
+  }, [])
   const build = useCallback(
-    (info: Awaited<ReturnType<DocEditor['outlineInfo']>>) => buildOutline(info.texts.map((text) => ({ text })), info.paragraphs, info.caret, labels),
-    [labels],
+    (info: Awaited<ReturnType<DocEditor['outlineInfo']>>) => {
+      const blocks = info.texts.map((text) => ({ text }))
+      const sections = buildOutline(blocks, info.paragraphs, info.caret, labels)
+      let missing: MissingRequired[] = []
+      let neighbours: MissingNeighbour[] = []
+      if (fps) {
+        const found = withHeadingFps(fpsInDocument(info.bookmarks, info.texts, fps.bookmarks), claimBlocksOf(blocks, info.paragraphs, labels))
+        missing = missingRequired(found, fps.index.byId)
+        neighbours = missingNeighbours(found, fps.index.byId)
+      }
+      return { sections, missing, neighbours }
+    },
+    [labels, fps],
   )
-  const { value: sections, error, go } = useDocumentRead(editor, version, build)
+  const { value, error, go } = useDocumentRead(editor, version, build)
+  const sections = value?.sections ?? null
 
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="outline-panel">
       <div className="flex-1 overflow-y-auto py-1">
+        {!error &&
+          value?.missing.map((m) => (
+            // A required paragraph that goes elsewhere and isn't in the action: at the top, since that's
+            // where the fix usually is (07-03-aia); the click goes to the first paragraph that needs it.
+            <Notice
+              key={m.id}
+              kind={NOTICE_KIND.missingRequired}
+              testId="outline-missing"
+              pad="pl-3"
+              text={missingRequiredNotice(m)}
+              onClick={() => void go(m.neededBy[0].at)}
+            />
+          ))}
+        {!error &&
+          value?.neighbours.map((m, i) => (
+            // A required paragraph that goes next to the one that needs it, nowhere in the action; the
+            // click goes to the paragraph that needs it.
+            <Notice
+              key={`${m.by} ${i}`}
+              kind={NOTICE_KIND.missingNeighbour}
+              testId="outline-missing"
+              pad="pl-3"
+              text={missingNeighbourNotice(m)}
+              onClick={() => void go(m.at)}
+            />
+          ))}
         {error ? (
           <PanelError text={`Could not read the outline: ${error}`} />
         ) : sections === null ? (

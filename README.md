@@ -28,7 +28,8 @@ Office actions can hold confidential, unpublished application content. OAWriter 
     - double spacing with a 0.5″ first-line indent;
     - statute quotes indented and single-spaced;
     - each bracket as a bold `FILLIN` field with the note's prompt.
-  - Missing prerequisites and section headings are offered for insertion too.
+  - **Insert with required paragraphs.** A General Office Action form paragraph has two buttons: one inserts it with what its examiner note requires (its *requirements*) and its section heading, the other inserts it alone. The first opens a card showing what goes in, in order. Choices (07-20-aia or 07-103) are toggles, optional paragraphs are Add rows, and paragraphs already in the action aren't inserted again. One Undo removes the whole insert.
+- **Outline and Claims tabs.** The Outline lists the section headings with the rejections, objections and allowable subject matter under each. The Claims tab lists every claim with what the action does with it. Notices flag mistakes (red), contradictions (amber) and to-dos (gray), including required form paragraphs that are missing ("07-21-aia needs 07-20-aia or 07-103 before it.").
 - **Fill-ins.**
   - After an insert, the first fill-in is selected. With nothing to fill in, the caret goes to the line below, numbered when the insert was.
   - **F9** / **Shift+F9** move to the next / previous fill-in. **F10** does the same as F9 and shows the fill-in's prompt in a small dialog: type the answer and press Enter, or Escape to type in the document instead.

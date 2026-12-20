@@ -1,7 +1,7 @@
 // Parser for the MPEP form paragraph chapter (mpep-9095-Form-Paragraph-Chapter.html).
 // Used by scripts/build-form-paragraphs.mjs (Node strips the types) and by the unit tests.
 import { parse, HTMLElement, NodeType, type Node } from 'node-html-parser'
-import type { FormParagraph, FpBlock, FpField, FpPrereq, FpRun, FpTextRun } from '../src/types/formParagraph.ts'
+import type { FormParagraph, FpBlock, FpField, FpRequirement, FpRun, FpTextRun } from '../src/types/formParagraph.ts'
 
 export interface ParseResult {
   paragraphs: FormParagraph[]
@@ -145,7 +145,7 @@ function pushText(runs: FpRun[], r: FpTextRun) {
 
 export const runsText = (runs: FpRun[]) => runs.map((r) => ('field' in r ? `[${r.field}]` : r.text)).join('')
 
-// ── Examiner notes → prompts and prerequisites ────────────────────────────────────────────────
+// ── Examiner notes → prompts ────────────────────────────────────────────────
 
 /** "1 and 2", "1-3", "1, 2 and 4", "1 through 3" → [1,2,...]. */
 function bracketNumbers(s: string): number[] {
@@ -210,126 +210,272 @@ export function fallbackPrompt(text: string, n: number): string {
   return before ? `Fill in [${n}] (after "…${before}")` : `Fill in [${n}]`
 }
 
-const PREREQ_RE = /\bpreceded (?:either )?by\b|\bmust (?:be used with|follow)\b|\b(?:use|used) (?:only )?(?:with|in conjunction with)\b/i
+// ── Examiner notes → requirements (form paragraphs that must come before or after this one) ──
+
+type Position = FpRequirement['position']
+type Strength = FpRequirement['strength']
+type PickKind = FpRequirement['pick']
 
 /**
- * The note's text with its "followed by / with …" clauses blanked out (each up to the next
- * "preceded" or the end of its sentence): the form paragraphs named there come after this one, so
- * they aren't prerequisites ("must be preceded by 7.30.03.h and followed with form paragraph
- * 7.30.05"). Blanked, not cut, so positions still match the note.
+ * Words that start a clause naming other form paragraphs, and where those go relative to this one.
+ * `idsBefore`: the form paragraphs are named before the words ("Form paragraph 6.40 must follow.").
+ * `flip`: "must follow" is either ("This form paragraph must follow 7.81": 7.81 comes before) or
+ * ("Form paragraph 6.40 must follow": 6.40 comes after), decided by whether ids come first.
+ * Order matters: the first trigger to match a span wins.
  */
-function withoutFollowedBy(text: string): string {
-  const re = /\bfollowed\s+(?:by|with)\b/gi
-  let out = text
-  for (let m = re.exec(text); m; m = re.exec(text)) {
-    const rest = text.slice(m.index)
-    const end = rest.search(/\bpreceded\b|\.(?=\s|$)(?<!\d\.)/)
-    const stop = m.index + (end > 0 ? end : rest.length)
-    out = out.slice(0, m.index) + ' '.repeat(stop - m.index) + out.slice(stop)
-  }
-  return out
-}
+interface Trigger { re: RegExp; position: Position; idsBefore?: true; flip?: true }
+const TRIGGERS: Trigger[] = [
+  { re: /\bpreceded\s+(?:either\s+)?by\b/gi, position: 'before' },
+  { re: /\bshould\s+precede\s+this\b/gi, position: 'before', idsBefore: true },
+  { re: /\b(?:must|should|may)\s+follow\s+(?:this|the|all)\b/gi, position: 'after', idsBefore: true },
+  { re: /\b(?:must|should|may|is to|are to)\s+(?:also\s+)?follow\b/gi, position: 'before', flip: true },
+  { re: /\bused\s+following\s+this\b/gi, position: 'after', idsBefore: true },
+  { re: /\b(?:included|used|alone or)\s+following\b/gi, position: 'before' },
+  { re: /\bfollowed:?\s+(?:either\s+)?(?:by|with)\b/gi, position: 'after' },
+  { re: /\bfollow(?:ing)?\s+(?:this\s+(?:form\s+)?paragraph\s+|the\s+explanation\s+|explanation\s+)?(?:with|by)\b/gi, position: 'after' },
+  { re: /\bconclude\b[^,.]{0,70}?\bwith\b/gi, position: 'after' },
+  { re: /\bend with\b/gi, position: 'after' },
+  { re: /\bmay\s+be\s+used\s+in\s+addition\s+to\s+this\b/gi, position: 'with', idsBefore: true },
+  { re: /\busing\b(?=[^.]*\bshould also be made\b)|\balso be made\b[^.]*?\busing\b/gi, position: 'with' },
+  { re: /\b(?:(?:must|should|may|can)\s+(?:also\s+)?)?(?:be\s+)?used\s+(?:only\s+)?(?:with|in conjunction with)\b|\buse\s+(?:only\s+)?(?:with|in conjunction with)\b/gi, position: 'with' },
+  { re: /(?:^|,\s*)use(?=\s+form paragraphs?\s+[\w.]+\s+before this\b)/gi, position: 'before' },
+  { re: /\bAlso use\b/g, position: 'with' },
+  { re: /(?:^|,\s*)use(?=\s+form paragraph)/gi, position: 'with' },
+]
+
+/** Sentences that name other form paragraphs but don't ask for them. */
+const NOT_A_REQUIREMENT = /\binstead\b|\bin lieu of\b|\bdoes not need\b|\bdo not use\b|\bwithout form paragraph\b|\brather than\b|\bshould not be used\b/i
+
+/** Before / after / with, how strongly, and whether the examiner picks one or several. */
+export const REQUIREMENT_RE = new RegExp(TRIGGERS.map((t) => t.re.source).join('|'), 'i')
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 /** Blank (keep positions) every match of `re` in `text`. */
 const blank = (text: string, re: RegExp) => text.replace(re, (m) => ' '.repeat(m.length))
 
-/** Where each linked form paragraph is named in `text`, in order. */
-function namedAt(text: string, links: string[]): { id: string; at: number; end: number }[] {
+/**
+ * Where each form paragraph is named in `text`, in order: the note's links, plus ids written
+ * without a link that are real form paragraphs (`known`), e.g. a range's far end.
+ */
+function namedAt(text: string, links: string[], known?: Set<string>): { id: string; at: number; end: number }[] {
+  const candidates = new Set(links)
+  if (known) {
+    for (const m of text.matchAll(/(?<![\w.§])\d{1,2}\.\d+(?:\.(?:\d+|aia|fti|AE|h)\b)*/g)) {
+      const before = text.slice(Math.max(0, m.index! - 10), m.index!)
+      if (known.has(m[0]) && !/(?:CFR|U\.S\.C\.|§|Rule)\s*$/i.test(before)) candidates.add(m[0])
+    }
+  }
   const found: { id: string; at: number; end: number }[] = []
-  for (const id of new Set(links)) {
+  for (const id of candidates) {
     const re = new RegExp(`(?<![\\d.])${escapeRe(id)}(?![\\d]|\\.\\d|\\.[a-z])`, 'gi')
     for (const m of text.matchAll(re)) found.push({ id, at: m.index!, end: m.index! + m[0].length })
   }
-  // "7.03" inside "7.03.aia" when both are linked: keep the longer.
+  // "7.03" inside "7.03.aia" when both are named: keep the longer.
   return found
     .filter((f) => !found.some((g) => g !== f && g.at <= f.at && g.end >= f.end && g.end - g.at > f.end - f.at))
     .sort((a, b) => a.at - b.at)
 }
 
+const suffixOf = (id: string) => id.match(/\.([a-z]+)$/i)?.[1].toLowerCase() ?? ''
+
+/** "7.122 – 7.126" → every form paragraph between them, of the ends' kind (.fti ones for .fti ends). */
+function expandRange(a: string, b: string, known?: Set<string>): string[] {
+  if (!known) return [a, b]
+  const sameSuffix = suffixOf(a) === suffixOf(b)
+  const chapter = a.split('.')[0]
+  const between = [...known]
+    .filter((id) => id.split('.')[0] === chapter && compareIds(id, a) > 0 && compareIds(id, b) < 0)
+    .filter((id) => !sameSuffix || suffixOf(id) === suffixOf(a))
+  return [a, ...between, b].sort(compareIds)
+}
+
+export interface OptionGroup {
+  /** Ways to meet it: one set (`pick: 'all'`), or several to choose from. */
+  options: string[][]
+  pick: PickKind
+  /** "and then optionally by …", "7.30.06, if appropriate" */
+  optional?: true
+  /** The note says more than the options can ("7.07.aia and 7.08.aia, and 7.12.aia as appropriate, or by 7.103"). */
+  approximate?: true
+}
+
 /**
- * The prerequisites one "must be preceded by …" clause names, as groups that are each required,
- * every group a list of options (one option: required as is; several: the examiner picks one).
- *   "7.20.aia or 7.103"                       → [[7.20.aia], [7.103]]
- *   "either 7.07.aia and 7.08.aia or by 7.103" → [[7.07.aia, 7.08.aia], [7.103]]
- *   "14.24 or 14.25 AND 14.26"                → [[14.24], [14.25]] and [[14.26]]
- *   "7.30.02 or 7.103 and 7.34.01"            → [[7.30.02], [7.103]] and [[7.34.01]]
+ * The groups one clause names, each required on its own, every group a list of options.
+ *   "7.20.aia or 7.103"                        → one of [7.20.aia], [7.103]
+ *   "either 7.07.aia and 7.08.aia or by 7.103" → one of [7.07.aia, 7.08.aia], [7.103]
+ *   "14.24 or 14.25 AND 14.26"                 → one of [14.24], [14.25]; and all of [14.26]
+ *   "one or more of 7.82, 7.82.01 or 7.83"     → one or more of [7.82], [7.82.01], [7.83]
+ *   "7.122 – 7.126 as appropriate"             → one or more of 7.122 … 7.126
  */
-export function optionGroups(clause: string, links: string[]): string[][][] {
-  const ids = namedAt(clause, links)
+export function optionGroups(clause: string, links: string[], known?: Set<string>): OptionGroup[] {
+  // "7.27.fti: 7.07.fti, one or more of 7.08.fti to 7.14.fti as appropriate, and 7.20.fti or by 7.103":
+  // a choice inside a choice is more than the list can say; keep the required parts.
+  if (/\bor\s+by\b/i.test(clause)) clause = blank(clause, /\bone or more of\b[^,;]*(?:as appropriate)?/gi)
+  const ids = namedAt(clause, links, known)
   if (ids.length === 0) return []
-  // How each id joins the one before it.
-  type Join = 'group' | 'looseOr' | 'or' | 'and' | 'comma'
+  type Join = 'group' | 'looseOr' | 'or' | 'andor' | 'and' | 'range' | 'comma'
   const joins: Join[] = ids.map((f, i) => {
     if (i === 0) return 'comma'
     const between = clause.slice(ids[i - 1].end, f.at)
     if (/\bAND\b|\band then\b/.test(between)) return 'group'
+    if (/^[\s,]*(?:-|–|—|to|through)?[\s,]*(?:form paragraphs?\s*)?$/i.test(between) && !/,/.test(between)) return 'range'
+    if (/\band\/or\b/i.test(between)) return 'andor'
     if (/\bor\b/i.test(between)) return /\bby\b|\bparagraphs?\b/i.test(between) ? 'looseOr' : 'or'
     return /\band\b/i.test(between) ? 'and' : 'comma'
   })
-  const groups: { id: string; join: Join }[][] = [[]]
+  // "7.30.06, if appropriate": that one is optional.
+  const soft = new Set(
+    ids.filter((f, i) => /^[\s,]*(?:if|when|where) (?:appropriate|applicable)\b/i.test(clause.slice(f.end, ids[i + 1]?.at ?? clause.length))).map((f) => f.at),
+  )
+  const groups: { id: string; join: Join; at: number }[][] = [[]]
   ids.forEach((f, i) => {
     if (joins[i] === 'group') groups.push([])
-    groups[groups.length - 1].push({ id: f.id, join: joins[i] })
+    groups[groups.length - 1].push({ id: f.id, join: joins[i], at: f.at })
   })
   const uniq = (xs: string[]) => [...new Set(xs)]
-  return groups.flatMap((g): string[][][] => {
-    // "either A and B, or by C": the "or by" splits options, each all of its ids.
-    if (g.some((x) => x.join === 'looseOr')) {
+  const manyWords = /\bone or more\b|\bany of\b|\band\/or\b|\bas (?:appropriate|applicable)\b/i
+  return groups.flatMap((g, gi): OptionGroup[] => {
+    // The group's own words: from the end of the previous group to the start of the next.
+    const from = gi === 0 ? 0 : groups[gi - 1][groups[gi - 1].length - 1].at
+    const to = gi + 1 < groups.length ? groups[gi + 1][0].at : clause.length
+    const text = clause.slice(from, to)
+    const optional = (gi > 0 && /\boptionally\b/i.test(clause.slice(from, g[0].at))) || soft.has(g[g.length - 1].at) ? ({ optional: true } as const) : {}
+    // Ranges first: "A - B" becomes every id from A to B, each its own option.
+    const items: { ids: string[]; join: Join; at: number }[] = []
+    g.forEach((x) => {
+      if (x.join === 'range' && items.length) {
+        const prev = items[items.length - 1]
+        const from = prev.ids[prev.ids.length - 1]
+        prev.ids = [...prev.ids.slice(0, -1), ...expandRange(from, x.id, known)]
+        ;(prev as { range?: true }).range = true
+      } else items.push({ ids: [x.id], join: x.join, at: x.at })
+    })
+    const hasRange = items.some((x) => (x as { range?: true }).range)
+    const many = manyWords.test(text) || items.some((x) => x.join === 'andor')
+    if (items.some((x) => x.join === 'looseOr')) {
       const options: string[][] = [[]]
-      g.forEach((x, i) => (i > 0 && x.join === 'looseOr' ? options.push([x.id]) : options[options.length - 1].push(x.id)))
-      return [options.map(uniq)]
+      items.forEach((x, i) => (i > 0 && x.join === 'looseOr' ? options.push([...x.ids]) : options[options.length - 1].push(...x.ids)))
+      const approximate = /\bas appropriate\b|\bone or more\b|\band\/or\b/i.test(text) ? ({ approximate: true } as const) : {}
+      return [{ options: options.map(uniq), pick: 'one', ...optional, ...approximate }]
     }
-    if (g.some((x) => x.join === 'or')) {
-      // "A, B, or C": any one of them.
-      if (!g.some((x) => x.join === 'and')) return [uniq(g.map((x) => x.id)).map((id) => [id])]
+    const choice = items.some((x) => x.join === 'or' || x.join === 'andor') || hasRange || /\bone (?:or more )?of\b|\bany of\b|\beither\b/i.test(text)
+    if (choice) {
+      if (!items.some((x) => x.join === 'and') || hasRange || many) {
+        const options = uniq(items.flatMap((x) => x.ids)).map((id) => [id])
+        if (options.length === 1) return [{ options, pick: 'all', ...optional }]
+        return [{ options, pick: many || (hasRange && !/\bone of\b|\beither\b/i.test(text)) ? 'oneOrMore' : 'one', ...optional }]
+      }
       // "A or B and C": "or" binds tighter, so a choice of A or B, and C.
-      const parts: string[][] = []
-      g.forEach((x) => (x.join === 'or' ? parts[parts.length - 1].push(x.id) : parts.push([x.id])))
-      return parts.map((p) => uniq(p).map((id) => [id]))
+      const parts: { ids: string[]; last: number }[] = []
+      items.forEach((x) => {
+        if (x.join === 'or') parts[parts.length - 1].ids.push(...x.ids)
+        else parts.push({ ids: [...x.ids], last: x.at })
+        parts[parts.length - 1].last = x.at
+      })
+      const optionally = gi > 0 && /\boptionally\b/i.test(clause.slice(from, g[0].at))
+      return parts.map((p) => ({
+        options: uniq(p.ids).map((id) => [id]),
+        pick: p.ids.length > 1 ? 'one' : 'all',
+        ...(optionally || soft.has(p.last) ? { optional: true as const } : {}),
+      }))
     }
-    return [[uniq(g.map((x) => x.id))]]
+    // "7.34.01 and 7.30.06, if appropriate": the optional ones apart.
+    const firm = items.filter((x) => !soft.has(x.at)).flatMap((x) => x.ids)
+    const extra = items.filter((x) => soft.has(x.at)).flatMap((x) => x.ids)
+    return [
+      ...(firm.length ? [{ options: [uniq(firm)], pick: 'all' as const, ...(optional && !extra.length ? optional : {}) }] : []),
+      ...(extra.length ? [{ options: [uniq(extra)], pick: 'all' as const, optional: true as const }] : []),
+    ]
   })
 }
 
-/**
- * The sentences of a note item that say this form paragraph must come after others, each with
- * the clause naming them and the condition it holds under, if any.
- */
-function prereqClauses(text: string): { clause: string; when?: string }[] {
-  // Sentences end at ". " before a capital (ids like "7.03.aia" have no space after their dots).
+function strengthIn(text: string): Strength | undefined {
+  const modals = [...text.matchAll(/\b(must|is to|are to|should|may|can|consider|optionally)\b/gi)]
+  const last = modals[modals.length - 1]?.[1].toLowerCase()
+  if (!last) return undefined
+  if (last === 'should') return 'should'
+  if (last === 'may' || last === 'can' || last === 'consider' || last === 'optionally') return 'may'
+  return 'must'
+}
+
+interface Clause { clause: string; position: Position; strength: Strength; when?: string }
+
+/** The clauses of one note item that ask for other form paragraphs. */
+function requirementClauses(text: string, links: string[], known?: Set<string>): Clause[] {
   const sentences = stripItemNumber(text).split(/(?<=\.)\s+(?=[A-Z(])/)
-  const out: { clause: string; when?: string }[] = []
+  const out: Clause[] = []
   for (const s of sentences) {
-    const m = PREREQ_RE.exec(s)
-    if (!m) continue
-    let clause = withoutFollowedBy(s.slice(m.index + m[0].length))
-    clause = blank(clause, /\([^()]*\)/g) // asides: "(to set forth … 112(f) or pre-AIA …)"
-    clause = blank(clause, /\bmay (?:also )?be used\b.*$/i) // optional companions
-    clause = blank(clause, /\bone or more of\b[^,;]*(?:as appropriate)?/gi) // "one or more of 7.08 to 7.14 as appropriate"
-    clause = blank(clause, /\S+,?\s+if appropriate\b/gi) // "7.30.06, if appropriate"
-    clause = clause.replace(/\band\/or\b/gi, 'and   ')
-    // "For applications claiming priority …, this form paragraph must be preceded by": a condition.
-    const lead = s.slice(0, m.index).match(/^(.*?)\s*(?:this (?:form )?paragraph|it)\s+(?:\w+\s+){0,3}$/i)?.[1]
-    const when = /^this (?:form )?paragraph\b/i.test(lead ?? '') ? undefined : lead?.replace(/(?:,|\s+and)+$/, '').trim() || undefined
-    out.push({ clause, ...(when ? { when } : {}) })
+    if (NOT_A_REQUIREMENT.test(s)) continue
+    // Every trigger in the sentence, first match wins where they overlap.
+    const hits: { at: number; end: number; t: Trigger }[] = []
+    for (const t of TRIGGERS) {
+      for (const m of s.matchAll(new RegExp(t.re.source, t.re.flags.includes('g') ? t.re.flags : t.re.flags + 'g'))) {
+        const at = m.index! + (m[0].match(/^,?\s*/)?.[0].length ?? 0)
+        const end = m.index! + m[0].length
+        if (!hits.some((h) => at < h.end && end > h.at)) hits.push({ at, end, t })
+      }
+    }
+    if (!hits.length) continue
+    hits.sort((a, b) => a.at - b.at)
+    // "If …, this form paragraph …" / "For applications …, this form paragraph …": a condition.
+    const lead = s.match(/^((?:If|For|When|Where|Whenever)\b.*?),\s+(?=this\b|it\b|then\b|form paragraphs?\b|the examiner\b|a rejection\b|use\b|follow\b)/i)?.[1]
+    hits.forEach((h, i) => {
+      const prevEnd = i > 0 ? hits[i - 1].end : 0
+      const nextAt = i + 1 < hits.length ? hits[i + 1].at : s.length
+      const before = s.slice(prevEnd, h.at)
+      const subjectIds = namedAt(before, links, known).length > 0 && !/\bthis (?:form )?paragraph\b/i.test(before)
+      let position = h.t.position
+      let idsBefore = !!h.t.idsBefore
+      if (h.t.flip && subjectIds && i === 0) {
+        position = 'after'
+        idsBefore = true
+      }
+      const raw = idsBefore ? before : s.slice(h.end, nextAt)
+      let clause = blank(raw, /\([^()]*\)/g) // asides: "(to set forth … 112(f) or pre-AIA …)"
+      const strength = strengthIn(s.slice(prevEnd, h.end)) ?? 'must' // an instruction ("Follow with …", "Conclude with …")
+      // A condition after the last id: "… 7.30.06 when, despite the absence of …".
+      const named = namedAt(clause, links, known)
+      let when = lead
+      if (named.length && !idsBefore) {
+        const cut = named[named.length - 1].end
+        const t = raw.slice(cut).match(/^[\s,]*((?:when|where|whenever|if)\b(?!\s+(?:appropriate|applicable)\b).*?)[.\s]*$/i)?.[1]
+        if (t) {
+          when = when ? `${when}; ${t}` : t
+          clause = clause.slice(0, cut)
+        }
+      }
+      out.push({ clause, position, strength, ...(when ? { when } : {}) })
+    })
   }
   return out
 }
 
-function prerequisitesFrom(noteItems: { text: string; links: string[] }[]): FpPrereq[] {
+function requirementsFrom(noteItems: { text: string; links: string[] }[], self: string, known?: Set<string>): FpRequirement[] {
+  const seen = new Set<string>()
   return noteItems
-    .filter((i) => i.links.length && PREREQ_RE.test(i.text))
+    .filter((i) => REQUIREMENT_RE.test(i.text))
     .flatMap((i) =>
-      prereqClauses(i.text).flatMap(({ clause, when }) =>
-        optionGroups(clause, i.links).map((options) => ({
-          note: i.text,
-          ids: [...new Set(options.flat())],
-          options,
-          alternatives: options.length > 1,
-          ...(when ? { when } : {}),
-        })),
+      requirementClauses(i.text, i.links, known).flatMap(({ clause, position, strength, when }) =>
+        optionGroups(clause, i.links, known).flatMap((g): FpRequirement[] => {
+          const options = g.options.map((o) => o.filter((id) => id !== self)).filter((o) => o.length)
+          if (!options.length) return []
+          const pick: PickKind = options.length > 1 ? g.pick : 'all'
+          const r: FpRequirement = {
+            note: i.text,
+            position,
+            strength: g.optional ? 'may' : strength,
+            pick,
+            ids: [...new Set(options.flat())],
+            options: pick === 'all' ? [[...new Set(options.flat())]] : options,
+            ...(when ? { when } : {}),
+            ...(g.approximate ? { approximate: true as const } : {}),
+          }
+          const key = JSON.stringify([r.position, r.strength, r.pick, r.options, r.when])
+          if (seen.has(key)) return []
+          seen.add(key)
+          return [r]
+        }),
       ),
     )
 }
@@ -359,6 +505,10 @@ export function parseFormParagraphPage(html: string): ParseResult {
   const root = parse(html)
   const result: ParseResult = { paragraphs: [], excluded: [], renamed: [] }
   const seen = new Set<string>()
+  // Every form paragraph on the page, so notes can name ones they don't link (a range's far end).
+  const known = new Set(
+    root.querySelectorAll('div.formPara1 h1').map((h) => ws(h.text).trim().match(HEADING_RE)?.[1]).filter((x): x is string => !!x).map(normalizeId),
+  )
 
   for (const div of root.querySelectorAll('div.formPara1')) {
     const anchor = normalizeId(div.querySelector('a[name]')?.getAttribute('name')?.replace(/^fp/, '') ?? '')
@@ -467,7 +617,7 @@ export function parseFormParagraphPage(html: string): ParseResult {
       blocks,
       fields,
       examinerNote,
-      prerequisites: prerequisitesFrom(noteItems),
+      requirements: requirementsFrom(noteItems, id, known),
       text,
     })
   }

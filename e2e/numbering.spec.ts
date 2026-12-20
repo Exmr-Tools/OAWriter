@@ -197,7 +197,7 @@ async function insertFp(page: Page, id: string, display: string) {
   const inserts = Number(await page.getByTestId('fp-panel').getAttribute('data-inserts'))
   await page.getByLabel('Search form paragraphs').fill(id)
   await page.getByText(`(${display})`, { exact: true }).first().click()
-  await page.getByRole('button', { name: /^Insert \d/ }).click()
+  await page.getByRole('button', { name: /^Insert (¶ )?\d/ }).click()
   await expect(page.getByTestId('fp-panel')).toHaveAttribute('data-inserts', String(inserts + 1), { timeout: ci(20_000) })
 }
 

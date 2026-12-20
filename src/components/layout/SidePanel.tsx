@@ -51,7 +51,7 @@ export function SidePanel({ tab, onTab, formParagraphs, outline, claims }: SideP
     >
       {/* Resize handle: drag the left edge */}
       <div
-        className="absolute inset-y-0 left-0 z-10 w-1 cursor-col-resize hover:bg-blue-400/40 active:bg-blue-500/50"
+        className="absolute inset-y-0 left-0 z-30 w-1 cursor-col-resize hover:bg-blue-400/40 active:bg-blue-500/50"
         onPointerDown={onResizePointerDown}
         onPointerMove={onResizePointerMove}
       />

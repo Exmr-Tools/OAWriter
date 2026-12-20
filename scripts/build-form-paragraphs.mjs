@@ -4,12 +4,14 @@
 //   node scripts/build-form-paragraphs.mjs --fetch   download the page into scripts/.cache/ first
 //   node scripts/build-form-paragraphs.mjs           rebuild from the cached copy
 //
+// Then writes the requirements master list (docs/fp-requirements.md / .json).
 // Prints a report: counts, brackets whose prompt isn't from an examiner note, literal (non-numeric)
 // brackets, excluded entries, and category-tree ids that don't resolve.
 
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { parseFormParagraphPage } from './fpParse.ts'
+import { buildRequirementsList } from './build-requirements-list.mjs'
 
 const URL = 'https://www.uspto.gov/web/offices/pac/mpep/mpep-9095-Form-Paragraph-Chapter.html'
 const CACHE = 'scripts/.cache/mpep-9095.html'
@@ -50,7 +52,7 @@ const fields = paragraphs.flatMap((p) => p.fields.map((f) => ({ id: p.id, ...f }
 const fallback = fields.filter((f) => !f.fromNote)
 const literal = paragraphs.flatMap((p) => [...p.text.matchAll(/\[[^\]\d][^\]]{0,20}\]|\[\d+[^\]\d ][^\]]*\]/g)].map((m) => `${p.id} ${m[0]}`))
 const byId = new Set(paragraphs.map((p) => p.id))
-const danglingPrereqs = paragraphs.flatMap((p) => p.prerequisites.flatMap((r) => r.ids.filter((i) => !byId.has(i)).map((i) => `${p.id}→${i}`)))
+const danglingRequirements = paragraphs.flatMap((p) => p.requirements.flatMap((r) => r.ids.filter((i) => !byId.has(i)).map((i) => `${p.id}→${i}`)))
 
 console.log(`\nSource: last modified ${lastModified}; ${anchors} entries on the page`)
 console.log(`Built ${paragraphs.length} form paragraphs → ${OUT} (${Math.round(JSON.stringify(data).length / 1024)} KB)`)
@@ -59,9 +61,12 @@ console.log(`Anchor ≠ heading ${renamed.length}: ${renamed.map((r) => `${r.anc
 console.log(`Accounted for: ${paragraphs.length + excluded.length} / ${anchors}`)
 console.log(`Brackets: ${fields.length}; prompt from examiner note: ${fields.length - fallback.length}; fallback: ${fallback.length}`)
 console.log(`Literal brackets kept as text (${literal.length}): ${literal.join(', ') || 'none'}`)
-console.log(`Prerequisites: ${paragraphs.filter((p) => p.prerequisites.length).length} paragraphs; unresolved targets: ${danglingPrereqs.join(', ') || 'none'}`)
+console.log(`Requirements: ${paragraphs.filter((p) => p.requirements.length).length} paragraphs; unresolved targets: ${danglingRequirements.join(', ') || 'none'}`)
 for (const f of readdirSync(TREES).filter((n) => /^(categories|categories-aia|alphabetical|subject)\.ts$/.test(n))) {
   const ids = [...readFileSync(`${TREES}/${f}`, 'utf8').matchAll(/fp\('([^']+)'/g)].map((m) => m[1])
   const missing = [...new Set(ids.filter((i) => !byId.has(i)))]
   console.log(`Tree ${f}: ${ids.length} refs, ${missing.length} not in current MPEP${missing.length ? ': ' + missing.join(' ') : ''}`)
 }
+
+const list = buildRequirementsList()
+console.log(`Requirements master list: ${list.entries} form paragraphs, ${list.requirements} requirements, ${list.elsewhere} required elsewhere, deepest chain ${list.deepest} → docs/fp-requirements.md`)

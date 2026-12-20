@@ -53,8 +53,8 @@ describe('form-paragraphs.json', () => {
     expect(byId.get('24.07')!.text).toMatch(/contains a "Sequence Listing/) // a quote the page never closes
   })
 
-  it('has prerequisites that point at real form paragraphs', () => {
-    for (const p of paragraphs) for (const r of p.prerequisites) for (const id of r.ids) expect(byId.has(id), `${p.id}→${id}`).toBe(true)
+  it('has requirements that point at real form paragraphs', () => {
+    for (const p of paragraphs) for (const r of p.requirements) for (const id of r.ids) expect(byId.has(id), `${p.id}→${id}`).toBe(true)
   })
 
   it('matches known content', () => {

@@ -4,7 +4,7 @@ import type { FormParagraph } from '@/types/formParagraph'
 
 // (number is the same as id now; the helper keeps the old call shape)
 function para(id: string, _number: string, chapter: string): FormParagraph {
-  return { id, chapter, title: `Title ${id}`, blocks: [], fields: [], examinerNote: [], prerequisites: [], text: 'Body.' }
+  return { id, chapter, title: `Title ${id}`, blocks: [], fields: [], examinerNote: [], requirements: [], text: 'Body.' }
 }
 
 describe('buildTree', () => {

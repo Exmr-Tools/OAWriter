@@ -9,7 +9,7 @@ async function selectFp(page: Page, id: string, display: string) {
 }
 
 async function insertSelected(page: Page) {
-  await page.getByRole('button', { name: /^Insert \d/ }).click()
+  await page.getByRole('button', { name: /^Insert (¶ )?\d/ }).click()
 }
 
 /** Wait until `n` inserts have finished (the panel counts them). */

@@ -67,6 +67,8 @@ export interface DocEditorOptions {
 
 export interface OutlineInfo {
   texts: string[]
+  /** Each body block's bookmark names (those starting in it: FP_…, HEADING_…). */
+  bookmarks: string[][]
   /** The headings and numbered paragraphs (outlineParagraphs). */
   paragraphs: OutlineParagraph[]
   /** The caret's body block index, or null when it isn't in the body. */
@@ -393,7 +395,12 @@ export function mountDocEditor(container: HTMLElement, opts: DocEditorOptions): 
       const focus = doc.selection?.focus
       // In a table: the table's block.
       const caret = focus?.story === 'body' && focus.path.length > 0 ? focus.path[0] : null
-      return { texts: doc.blocks.map((b) => b.text ?? ''), paragraphs: outlineParagraphs(doc.blocks), caret }
+      return {
+        texts: doc.blocks.map((b) => b.text ?? ''),
+        bookmarks: doc.blocks.map((b) => (b.objects ?? []).flatMap((o) => (o.type === 'bookmarkStart' && o.name ? [o.name] : []))),
+        paragraphs: outlineParagraphs(doc.blocks),
+        caret,
+      }
     },
 
     insertDocx: (build) => serial(() => insertDocx(build)),

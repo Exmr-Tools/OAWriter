@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Insert-with-required card: removed and optional paragraphs as "Add" rows</title>
+<style>
+  :root { --blue: #2f5fdc; --ink: #1d2433; --muted: #6b7280; --line: #e5e7eb; --block: #f6f7f9; }
+  * { box-sizing: border-box; }
+  body { font: 14px/1.45 -apple-system, "Segoe UI", system-ui, sans-serif; color: var(--ink); background: #eef0f3; margin: 0; padding: 28px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .lede { color: var(--muted); max-width: 980px; margin: 0 0 22px; }
+  .row { display: flex; gap: 22px; align-items: flex-start; flex-wrap: wrap; }
+  .col { width: 360px; }
+  .col h2 { font-size: 15px; margin: 0 0 4px; }
+  .col .why { color: var(--muted); font-size: 13px; margin: 0 0 10px; min-height: 56px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 6px 24px rgba(0,0,0,.08); overflow: hidden; }
+  .title { padding: 10px 12px; border-bottom: 1px solid var(--line); font-weight: 600; font-size: 13px; }
+  .page { background: #fafafa; padding: 12px; }
+  .sheet { background: #fff; border: 1px solid var(--line); padding: 10px 12px; }
+  .blk { background: var(--block); border-left: 3px solid var(--blue); padding: 7px 10px; margin: 6px 0; }
+  .blk .lab { font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+  .blk .lab b { color: var(--ink); }
+  .blk .txt { font-size: 13px; margin-top: 3px; }
+  .blk.head .txt { text-align: center; font-style: italic; font-weight: 600; }
+  .blk.new { box-shadow: 0 0 0 2px #c7d2fe; }
+  .link { color: var(--blue); font-size: 12px; white-space: nowrap; cursor: pointer; }
+  .toggle { display: inline-flex; border: 1px solid #cfd5e3; border-radius: 6px; overflow: hidden; font-size: 12px; }
+  .toggle span { padding: 1px 8px; }
+  .toggle .on { background: var(--blue); color: #fff; }
+  .fill { background: #fef3c7; border-radius: 2px; padding: 0 2px; font-family: system-ui, sans-serif; font-size: 11.5px; font-weight: 600; }
+  /* The "Add" row: what a removed block, or an optional one not in yet, looks like. */
+  .add { border: 1px dashed #c7cbd3; border-radius: 4px; padding: 4px 10px; margin: 6px 0; font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+  .add .what { min-width: 0; }
+  .add .what b { color: var(--ink); font-weight: 600; }
+  .add .if { display: block; font-size: 11.5px; }
+  .foot { display: flex; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--line); background: #fff; }
+  .btn { flex: 1; text-align: center; padding: 8px; border-radius: 7px; border: 1px solid #cfd5e3; font-size: 13px; }
+  .btn.primary { background: var(--blue); color: #fff; border-color: var(--blue); font-weight: 600; flex: 2; }
+  .notes { max-width: 1120px; margin-top: 28px; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px; }
+  .notes h3 { margin: 0 0 6px; font-size: 15px; }
+  .notes li { margin: 3px 0; }
+  table { border-collapse: collapse; font-size: 13px; margin: 6px 0 10px; }
+  td, th { border-bottom: 1px solid var(--line); padding: 3px 10px 3px 0; text-align: left; }
+  td.r { text-align: right; }
+</style>
+</head>
+<body>
+<h1>Insert-with-required card: removed and optional paragraphs as “Add” rows</h1>
+<p class="lede">Card B (no numbers), without the “After: …” line and without the 07-03-aia line. No checkboxes: anything
+that isn't going in is a one-line dashed <b>Add</b> row in its place. A removed block becomes one, and an optional or
+conditional paragraph (07-06 here) starts as one. Same example: 07-21-aia, with 07-03-aia missing from the document.</p>
+
+<div class="row">
+
+  <!-- 1: as it opens -->
+  <div class="col">
+    <h2>1 · As it opens</h2>
+    <p class="why">The heading and the statute are in. 07-06 sits where examiners usually put it (right under the
+      heading, before the statute) as an Add row.</p>
+    <div class="card">
+      <div class="title">Insert 07-21-aia with required paragraphs</div>
+      <div class="page"><div class="sheet">
+        <div class="blk head">
+          <div class="lab"><b>Section heading</b><span class="link">Remove</span></div>
+          <div class="txt">Claim Rejections - 35 USC § 103</div>
+        </div>
+        <div class="add">
+          <span class="what"><b>07-06</b> Notice re prior art available under both pre-AIA and AIA
+            <span class="if">Only if the application claims priority to an application filed before March 16, 2013</span></span>
+          <span class="link">Add</span>
+        </div>
+        <div class="blk">
+          <div class="lab"><span><b>Statute</b>, choose one</span><span class="toggle"><span class="on">07-20-aia</span><span>07-103</span></span></div>
+          <div class="txt">The following is a quotation of 35 U.S.C. 103 which forms the basis for all obviousness rejections set forth in this Office action: …</div>
+        </div>
+        <div class="blk">
+          <div class="lab"><span><b>07-21-aia</b>, the paragraph you chose</span></div>
+          <div class="txt">Claim <span class="fill">[1]</span> is/are rejected under 35 U.S.C. 103 as being unpatentable over <span class="fill">[2]</span>.</div>
+        </div>
+      </div></div>
+      <div class="foot"><span class="btn primary">Insert heading + 2 paragraphs</span><span class="btn">Cancel</span></div>
+    </div>
+  </div>
+
+  <!-- 2: heading removed -->
+  <div class="col">
+    <h2>2 · After “Remove” on the heading</h2>
+    <p class="why">The heading block shrinks to an Add row in the same place, so it can come back. The button's count
+      drops the heading.</p>
+    <div class="card">
+      <div class="title">Insert 07-21-aia with required paragraphs</div>
+      <div class="page"><div class="sheet">
+        <div class="add">
+          <span class="what"><b>Section heading</b> Claim Rejections - 35 USC § 103</span>
+          <span class="link">Add</span>
+        </div>
+        <div class="add">
+          <span class="what"><b>07-06</b> Notice re prior art available under both pre-AIA and AIA
+            <span class="if">Only if the application claims priority to an application filed before March 16, 2013</span></span>
+          <span class="link">Add</span>
+        </div>
+        <div class="blk">
+          <div class="lab"><span><b>Statute</b>, choose one</span><span class="toggle"><span class="on">07-20-aia</span><span>07-103</span></span></div>
+          <div class="txt">The following is a quotation of 35 U.S.C. 103 which forms the basis for all obviousness rejections set forth in this Office action: …</div>
+        </div>
+        <div class="blk">
+          <div class="lab"><span><b>07-21-aia</b>, the paragraph you chose</span></div>
+          <div class="txt">Claim <span class="fill">[1]</span> is/are rejected under 35 U.S.C. 103 as being unpatentable over <span class="fill">[2]</span>.</div>
+        </div>
+      </div></div>
+      <div class="foot"><span class="btn primary">Insert 2 paragraphs</span><span class="btn">Cancel</span></div>
+    </div>
+  </div>
+
+  <!-- 3: 7.06 added -->
+  <div class="col">
+    <h2>3 · After “Add” on 07-06</h2>
+    <p class="why">The row opens into a normal block with its text and Remove. The condition stays on its label, so
+      it's clear why it's optional.</p>
+    <div class="card">
+      <div class="title">Insert 07-21-aia with required paragraphs</div>
+      <div class="page"><div class="sheet">
+        <div class="blk head">
+          <div class="lab"><b>Section heading</b><span class="link">Remove</span></div>
+          <div class="txt">Claim Rejections - 35 USC § 103</div>
+        </div>
+        <div class="blk new">
+          <div class="lab"><span><b>07-06</b>, only if priority to a pre-AIA application</span><span class="link">Remove</span></div>
+          <div class="txt">In the event the determination of the status of the application as subject to AIA 35 U.S.C. 102 and 103 (or as subject to pre-AIA 35 U.S.C. 102 and 103) is incorrect, any correction of the statutory basis … would be the same under either status.</div>
+        </div>
+        <div class="blk">
+          <div class="lab"><span><b>Statute</b>, choose one</span><span class="toggle"><span class="on">07-20-aia</span><span>07-103</span></span></div>
+          <div class="txt">The following is a quotation of 35 U.S.C. 103 which forms the basis for all obviousness rejections set forth in this Office action: …</div>
+        </div>
+        <div class="blk">
+          <div class="lab"><span><b>07-21-aia</b>, the paragraph you chose</span></div>
+          <div class="txt">Claim <span class="fill">[1]</span> is/are rejected under 35 U.S.C. 103 as being unpatentable over <span class="fill">[2]</span>.</div>
+        </div>
+      </div></div>
+      <div class="foot"><span class="btn primary">Insert heading + 3 paragraphs</span><span class="btn">Cancel</span></div>
+    </div>
+  </div>
+
+</div>
+
+<div class="notes">
+  <h3>Where 07-06 goes (2,882 real actions with both 07-06 and 07-21-aia)</h3>
+  <table>
+    <tr><th>Place</th><th class="r">Actions</th><th class="r">Share</th></tr>
+    <tr><td>Right under the “Claim Rejections - 35 USC § 103” heading, before 07-20-aia</td><td class="r">1,915</td><td class="r">66%</td></tr>
+    <tr><td>Earlier, under the 102 heading (the action's 102 rejections come first)</td><td class="r">366</td><td class="r">13%</td></tr>
+    <tr><td>Earlier still, above both headings</td><td class="r">230</td><td class="r">8%</td></tr>
+    <tr><td>Other places, still before 07-21-aia</td><td class="r">≈350</td><td class="r">≈12%</td></tr>
+    <tr><td>After 07-21-aia</td><td class="r">≈20</td><td class="r">&lt;1%</td></tr>
+  </table>
+  <ul>
+    <li>07-06 is used <b>once per action</b> (never twice in these 2,882). Wherever it went first, the later rejections don't repeat it. So if the document already has it (a 102 section above, say), the requirement is met and no Add row shows.</li>
+    <li>When it's needed here, the usual spot is the top of the section: after the heading and before the statute. That's where its Add row sits. The same rule (“before the paragraphs that need it, after the heading”) covers 07-15-aia's 07-06, which goes before 07-07-aia.</li>
+    <li>Every conditional (“only if”) and “may” paragraph starts as an Add row at its place in the order. The Add row shows the condition. “Should” paragraphs start as blocks with Remove, unless the real-action data says examiners usually leave them out, in which case they too start as Add rows.</li>
+    <li>“One or more of” choices (14-24's twenty reasons) stay as toggles or a list on their block. Add rows are only for single yes/no paragraphs.</li>
+    <li>07-03-aia: no line in the card. The Outline notice covers it.</li>
+  </ul>
+</div>
+</body>
+</html>
