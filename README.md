@@ -1,47 +1,79 @@
 # OA Writer
 
-A browser-based editor for drafting USPTO patent office actions. It edits the Word document (.docx) directly and works like Word. A panel of MPEP form paragraphs inserts them in the house style, with fill-ins you step through with F9.
+OAWriter is a browser-based editor for drafting USPTO office actions. It is built on [WordCraft](https://github.com/storytold/wordcraft), a .docx editor that opens and saves Word documents directly and behaves like Word. OAWriter adds a TypeScript (React) layer around the editor including a top menu bar and sidebars.
+
+- **Form Paragraph Inserter Sidebar.** Browse and insert form paragraphs. Each form paragraph has a Preview and an Examiner's Note taken from the MPEP. An experimental feature facilitates inserting multiple required form paragraphs at once.
+- **Outline and Claims Sidebars (experimental).** The Outline sidebar keeps track of Office Action sections, required form paragraphs, and claim disposition. The Claims sidebar also keeps track of each claim's disposition. The sidebars perform simple validations regarding missing form paragraphs and claim listing errors.
 
 Live at <https://exmr-tools.github.io/OAWriter/>.
 
-## No network
-
-Office actions can hold confidential, unpublished application content. OAWriter **makes no requests to any other server**:
-
-- The site loads only its own files. A Content-Security-Policy on both pages enforces this, and the end-to-end tests check it.
-- Documents stay in the browser. The open document autosaves to the browser's storage, and **Download .docx** saves a copy to your computer.
-
 ## Features
 
-- **Word-style editing.** The editor is [WordCraft](https://github.com/storytold/wordcraft), in a modified build made for OAWriter (web build, in `public/wordcraft/`; its changes are listed in [docs/wordcraft-changes.md](docs/wordcraft-changes.md)). It has a ribbon, page layout, rulers, styles, numbering, fields and bookmarks, and Word's shortcuts. Times New Roman and Arial are replaced with metric-compatible fonts, so lines and pages break as in Word.
-- **Documents.**
-  - New from the office action template. A new office action starts with DETAILED ACTION, Notice of Pre-AIA or AIA Status and form paragraph 7.03.aia or 7.03.fti (the title bar's AIA / Pre-AIA choice), numbered 1, with the caret on line 2.
-  - Open any .docx.
-  - Download .docx, named from the application number.
+- **No network.** Office actions can hold confidential, unpublished application content. OAWriter **makes no requests to any other server**:
+  - There is a Content-Security-Policy to enforce this. It is checked with every merge via end-to-end tests.
+  - Documents stay in the browser. Documents autosave to the browser's storage. **Download .docx** saves a copy to your computer.
+- **Welcome screen.** On the first visit, a welcome dialog covers the editor while WordCraft downloads (about 20 MB compressed) and starts.
+- **Menu Bar.** The menubar is a workaround for not being connected to USPTO databases. Information captured here will ideally come from each OC Set's data.
+  - AIA/Pre-AIA selector (used to auto-select template and Form Paragraph type).
+  - New from template / Open / Download options.
+  - Application No. and Art Unit (used to fill in Header)
   - Autosave in the browser.
-- **Header fields.** Application No. and Art Unit in the title bar fill the header's `DOCPROPERTY` fields.
-- **Form paragraphs.**
-  - 839 current MPEP form paragraphs. Browse them by chapter, category, alphabetical index or subject, or search.
+  - Space for a "READ ONLY" mode badge
+- **Form paragraphs Sidebar.**
+  - 839 form paragraphs taken from current online MPEP. Browse them by chapter, category, alphabetical index or subject, or search.
   - Each one has a preview with its examiner note and fill-in prompts.
-  - Insertion matches OACS:
+  - User may click to insert.
+- **Outline and Claims Sidebars (experimental).**
+  - The Outline sidebar lists section headings with any claims that are rejected, objection to, and/or  indicated allowable. The Claims Sidebar lists similar information, arranged by claim.
+  - Clear mistakes are marked in red, contradictions in amber and to-dos in gray.  Mistakes and contradictions are mostly claim listing errors, where the claims an action lists don't match the claims it treats (e.g. a rejection statement that lists claims 1-3 when the discussion actually rejects claims 1-4). They're not a judgement of whether a rejection or objection is correct.
+  - The `oa.outline` command communicates headings and numbers to the Outline Sidebar.
+- **Header fields.** Application No. and Art Unit in the title bar fill the header's `DOCPROPERTY` fields.
+
+OAWriter runs its own build of WordCraft 0.19.1, made from a copy of WordCraft's source kept in a separate, private repository (`npm run wc:sync` builds it into `public/wordcraft/`). Because OAWriter has the source, each change below can be adjusted or undone, and new ones added. OAWriter's code (named `oa`) is purposefully kept separate from Wordcraft, and WordCraft's files are modified a lightly as possible with one-line hooks, so updates from upstream WordCraft should merge cleanly. The full list, with the reasons for each change, is in that repository's `docs/oawriter.md`. [docs/wordcraft-changes.md](docs/wordcraft-changes.md) covers how OAWriter drives the editor.
+
+- **Form paragraph insertion.**
+  - Insertion matches OACS/OC:
     - an `FP_xx_yy` bookmark around the paragraph;
-    - double spacing with a 0.5″ first-line indent;
-    - statute quotes indented and single-spaced;
+    - Formatting to be set to match current Office Actions
     - each bracket as a bold `FILLIN` field with the note's prompt.
-  - **Insert with required paragraphs.** A General Office Action form paragraph has two buttons: one inserts it with what its examiner note requires (its *requirements*) and its section heading, the other inserts it alone. The first opens a card showing what goes in, in order. Choices (07-20-aia or 07-103) are toggles, optional paragraphs are Add rows, and paragraphs already in the action aren't inserted again. One Undo removes the whole insert.
-- **Outline and Claims tabs.** The Outline lists the section headings with the rejections, objections and allowable subject matter under each. The Claims tab lists every claim with what the action does with it. Notices flag mistakes (red), contradictions (amber) and to-dos (gray), including required form paragraphs that are missing ("07-21-aia needs 07-20-aia or 07-103 before it.").
-- **Fill-ins.**
-  - After an insert, the first fill-in is selected. With nothing to fill in, the caret goes to the line below, numbered when the insert was.
-  - **F9** / **Shift+F9** move to the next / previous fill-in. **F10** does the same as F9 and shows the fill-in's prompt in a small dialog: type the answer and press Enter, or Escape to type in the document instead.
-  - Typing replaces the selected fill-in with plain text.
+    - After an insert, the first fill-in is selected. If there is no fill-in, the caret goes to the line below.
+- **Insert with required paragraphs (experimental).**
+    - When applicable, a form paragraph has two buttons: An "Insert FP Only" button and an "Insert with Required FPs" button. The "required" button opens a workflow to insert what its examiner note requires (its *requirements*) (and its section heading).
+-  **Undo/redo.**
+    -  Inserting a form paragraph (or multiple form paragraphs) doesn't happen piece by piece. OAWriter first builds it as a small, separate .docx from the blank office action template (`src/editor/fpDocx.ts`), with its bookmark, formatting and `FILLIN` fields already in place. It then sends WordCraft a single grouped command (`oa.group`) that pastes the paragraph(s) at the caret, joins them to any list they land in, and adds the empty line below (`insertDocx` in `src/editor/docEditor.ts`). WordCraft records the group as one step, so one Undo removes the whole insert and one Redo puts it back.
+-  **WordCraft commands.**
+    -  Two commands for OAWriter: `oa.insertDocx` inserts a .docx at the caret, and `oa.group` runs several commands as one undo step.
+- **OC tab.**
+    - A new **OC** Ribbon tab, has been added to the editor. It is populated with **eSignature** (Alt+E) and **eInitials** (Ctrl+Alt+E).
 - **Numbering, office action style.**
   - Typing "1. " (or "1." and Tab) starts a list; "5. " continues a list that ended at 4.
   - The number sits at the margin, the first line's text at the 0.5″ tab, and wrapped lines go back to the margin. `a.` and `i.` step in 0.5″ each.
   - The Numbering button continues the count, and headings are skipped without breaking it.
   - Enter on an empty item ends the list.
   - A form paragraph inserted into a list continues it; its quotes aren't numbered.
-  - All of this is **Patent examiner numbering**, an option in File › Options › Proofing › AutoCorrect Options › AutoFormat As You Type. It's on by default and sits under *Automatic numbered lists*. The two are exclusive: turning one on turns the other off.
-- **AIA / pre-AIA (FTI)** toggle for the form paragraph variants.
+  - All of this is turned on via **Patent examiner numbering**, an option in File › Options › Proofing › AutoCorrect Options › AutoFormat As You Type. It's on by default and sits under *Automatic numbered lists*. The *Automatic numbered lists* and *Patent examiner numbering* options are exclusive: turning one on turns the other off.
+  - The Numbering menu and the right-click menu add Continue Numbering and Set Numbering Value…, with a Set Numbering Value dialog as in Word.
+- **Fill-ins.**
+  - Wordcraft has been modified to have parity to Word's Fill-in behavior.
+    - **F9** moves to the next fill-in (in stock WordCraft, F9 is Update Field). **F10** does the same as F9 and shows the fill-in's prompt in a small dialog: type the answer and press Enter, or Escape to type in the document instead.
+    - A click on a fill-in selects all of it.
+    - Typing replaces the selected fill-in with plain text.
+- **Copy and paste with Word.**
+  - Copy puts Word-style HTML on the clipboard, so Word for Windows keeps the formatting, list numbers and fill-ins.
+  - Pasting from Word turns its lists into office action list items and its `FILLIN` fields back into fill-ins.
+  - Ctrl+Shift+V pastes plain text, which is Word's behavior.
+  - The ribbon's and right-click menu's Paste read the system clipboard, not only WordCraft's own.
+- **Ribbon.**
+  - Ribbon tabs Mailings, Developer and Zotero are hidden by default. Customize Ribbon can show them again.
+  - The Help tab shows only the Help button. Check for Updates, Community Discord and Commands are hidden.
+- **Mini toolbar.** A new option shows it only for selections made with the mouse, so it doesn't cover a fill-in selected with F9.
+- **Browser fixes.** Undo keys no longer also run the browser's Undo (in Safari, that reopened a closed tab), and the page signals when the editor is ready.
+- **Build.** Fonts are embedded once instead of twice (1.7 MB smaller), and some dependencies took security updates.
+- **Default options.** OAWriter also sets some of WordCraft's options when the editor starts (`public/wordcraft/oa-host.js`):
+  - **Every start:** no start screen (it covered the document and took the keyboard) and no Discord button.
+  - **First start only** (users can change these in File › Options): Patent examiner numbering on, Automatic numbered lists off, and the mini toolbar for mouse selections only.
+- **Word-style editing.** The editor is [WordCraft](https://github.com/storytold/wordcraft). It has been modified as lightly as possible to enable features unique to Patent Examiner Office Action writing. It has a ribbon, page layout, rulers, styles, numbering, fields and bookmarks, and Word's shortcuts.
+  - **Fonts:** Tinos and Arimo are installed as stand-ins for Times New Roman and Arial, and ideally would be replaced by system fonts when operating on Windows machines.
 
 ## Getting started
 
