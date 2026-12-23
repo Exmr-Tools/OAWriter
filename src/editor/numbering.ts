@@ -21,7 +21,7 @@ export interface NumBlock {
   style?: string
   list?: { num: number; level: number }
   props?: { align?: string }
-  objects?: { type: string; name?: string }[]
+  objects?: { type: string; name?: string; instr?: string; result?: string }[]
 }
 
 const FORMATS = ['decimal', 'lowerLetter', 'lowerRoman'] as const

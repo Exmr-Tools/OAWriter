@@ -164,3 +164,35 @@ test('the card closes with Esc or Cancel, and the side panel can be resized whil
   await page.getByTestId('req-cancel').click()
   await expect(card(page)).toHaveCount(0)
 })
+
+test('at the start of a section heading, an insert goes above it, into the section before; from the Outline, below it', async ({ page }) => {
+  const frame = await newAction(page)
+  await selectFp(page, '7.21.aia', '07-21-aia')
+  await page.getByTestId('fp-insert-with').click()
+  await page.getByTestId('req-insert').click()
+  await insertsDone(page, 1)
+  const heading = (await blocks(frame)).findIndex((b) => b.text === '103 rejections')
+
+  // In front of the heading: not in the 103 section, so the card offers a heading.
+  await focusAt(page, frame, heading, 9)
+  await page.keyboard.press('Home')
+  await page.waitForTimeout(ci(250))
+  await selectFp(page, '7.06', '07-06') // the panel reads the cursor's section when a paragraph is selected
+  await selectFp(page, '7.21.aia', '07-21-aia')
+  await page.getByTestId('fp-insert-with').click()
+  await expect(page.getByTestId('req-heading')).toContainText('103 rejections')
+  await page.keyboard.press('Escape')
+  await selectFp(page, '7.06', '07-06')
+  await page.getByRole('button', { name: /^Insert (¶ )?\d/ }).click()
+  await insertsDone(page, 2)
+  await expect.poll(() => inserted(frame)).toEqual(['FP_07_06', 'HEADING_103_REJECTIONS_', 'FP_07_20_AIA', 'FP_07_21_AIA'])
+
+  // The heading clicked in the Outline: under it.
+  await page.getByRole('tab', { name: 'Outline' }).click()
+  await page.getByTestId('outline-row').filter({ hasText: '103 rejections' }).click()
+  await page.getByRole('tab', { name: 'Form paragraphs' }).click()
+  await selectFp(page, '7.23.aia', '07-23-aia')
+  await page.getByRole('button', { name: /^Insert (¶ )?\d/ }).click()
+  await insertsDone(page, 3)
+  await expect.poll(() => inserted(frame)).toEqual(['FP_07_06', 'HEADING_103_REJECTIONS_', 'FP_07_23_AIA', 'FP_07_20_AIA', 'FP_07_21_AIA'])
+})

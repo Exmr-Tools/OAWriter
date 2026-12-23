@@ -44,6 +44,9 @@ test('the Claims tab lists each claim with its status, flags a canceled claim st
   await page.keyboard.press('Enter')
   await expect.poll(async () => (await wc<{ focus: { path: number[] } }>(frame, 'document.selection')).focus.path).toEqual([statement])
 
+  // The caret goes to the paragraph's start (to scroll it into view), then its end: wait for that one.
+  await expect.poll(async () => (await wc<{ focus: { off: number } }>(frame, 'document.selection')).focus.off).toBeGreaterThan(80)
+
   // The examiner drops claim 4 from the statement: the warning goes.
   await page.keyboard.press('Home')
   await page.keyboard.press('Shift+End')
