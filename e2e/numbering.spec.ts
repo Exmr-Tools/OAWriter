@@ -196,7 +196,8 @@ test('Tab moves an item to a. at the next level, laid out by the list', async ({
 async function insertFp(page: Page, id: string, display: string) {
   const inserts = Number(await page.getByTestId('fp-panel').getAttribute('data-inserts'))
   await page.getByLabel('Search form paragraphs').fill(id)
-  await page.getByText(`(${display})`, { exact: true }).first().click()
+  // Selected already (just inserted): a click in the list would deselect it.
+  if (!(await page.getByRole('button', { name: new RegExp(`^Insert (¶ )?${display}( only)?$`) }).isVisible())) await page.getByText(`(${display})`, { exact: true }).first().click()
   await page.getByRole('button', { name: /^Insert (¶ )?\d/ }).click()
   await expect(page.getByTestId('fp-panel')).toHaveAttribute('data-inserts', String(inserts + 1), { timeout: ci(20_000) })
 }
@@ -290,26 +291,25 @@ test('7.23.aia in a list: its own "1." to "4." items stay unnumbered and the cou
   expect(shown).toHaveLength(7)
 })
 
-test('before a following paragraph: one new plain body line between, the caret on it, and that paragraph keeps its formatting', async ({ page }) => {
+test('below a paragraph with text after it: no empty line between, the caret in front of that text, which keeps its formatting', async ({ page }) => {
   const frame = await openApp(page)
   await focusAt(page, frame, 0, 0)
   await type(page, 'Plain')
   await enter(page)
   await type(page, 'Next')
   const next = (await blocks(frame))[1].props
-  await focusAt(page, frame, 0, 0)
+  await focusAt(page, frame, 0, 5) // the end of "Plain"
   await insertFp(page, '7.30.05', '07-30-05')
-  // Plain, the 8 inserted paragraphs, the new line, Next
-  expect((await blocks(frame)).slice(9).map((b) => b.text)).toEqual(['', 'Next'])
+  // Plain, the 8 inserted paragraphs, Next
+  await expect.poll(async () => (await blocks(frame)).slice(9).map((b) => b.text)).toEqual(['Next'])
+  // The next insert goes under the first, still in front of Next.
+  await insertFp(page, '7.03.aia', '07-03-aia')
   await editorFocused(page)
-  await type(page, 'Typed')
+  await type(page, 'Typed ')
   const bs = await blocks(frame)
-  const typed = bs.findIndex((b) => b.text === 'Typed')
-  expect(typed).toBe(9) // Plain, the 8 inserted paragraphs, then the new line
-  expect(bs[typed].list).toBeUndefined()
-  expect(bs[typed].props?.indentFirst).toBe(36) // a body paragraph's first-line indent
-  expect(bs[typed + 1].text).toBe('Next')
-  expect(bs[typed + 1].props).toEqual(next)
+  expect(bs.slice(9).map((b) => b.text)).toEqual([expect.stringMatching(/^The present application/), 'Typed Next'])
+  expect(bs[10].list).toBeUndefined()
+  expect(bs[10].props).toEqual(next)
   expect((await numbered(frame)).some((l) => /^\d/.test(l))).toBe(false)
 })
 
@@ -390,6 +390,213 @@ test('7.21.aia after 7.23.aia continues the count past 7.23.aia’s own unnumber
   expect(shown.at(-2)).toMatch(/^3 Claim \[ 1 \] is\/are rejected under 35 U\.S\.C\. 103/)
   expect(shown.at(-1)).toBe('4 ')
   expect(shown).toHaveLength(8)
+})
+
+/** Put the caret in front of a paragraph's first word, as a click or Home does (past its hidden bookmark). */
+async function homeOf(page: Page, frame: Frame, start: string) {
+  await focusAt(page, frame, (await blocks(frame)).findIndex((b) => b.text?.startsWith(start)), 8)
+  await page.keyboard.press('Home')
+  await settled(page)
+}
+
+test('at the start of 7.21.aia, 7.23.aia goes in above it: it takes the number, 7.21.aia moves down with no empty line between, one undo', async ({ page }) => {
+  const mod = process.platform === 'darwin' ? 'Meta' : 'Control'
+  const frame = await openApp(page)
+  await focusAt(page, frame, 0, 0)
+  await type(page, '1. ')
+  await insertFp(page, '7.20.aia', '07-20-aia')
+  await insertFp(page, '7.21.aia', '07-21-aia')
+  const before = await numbered(frame)
+  await homeOf(page, frame, 'Claim [ 1 ]')
+  await insertFp(page, '7.23.aia', '07-23-aia')
+  const shown = await numbered(frame)
+  expect(shown.map((l) => l.slice(0, 14))).toEqual([
+    '1 The followin', ' A patent for ', '2 The factual ', ' 1. Determinin', ' 2. Ascertaini', ' 3. Resolving ', ' 4. Considerin',
+    '3 Claim [ 1 ] ', '4 ',
+  ])
+  // 7.21.aia keeps its bookmark to itself: 7.23.aia is in front of it, not in it.
+  const starts = (await blocks(frame)).map((b) => ((b as Block & { objects?: { type: string; name?: string }[] }).objects ?? []).filter((o) => o.type === 'bookmarkStart' && o.name?.startsWith('FP_')).map((o) => o.name))
+  expect(starts[2]).toEqual(['FP_07_23_AIA'])
+  expect(starts[7]).toEqual(['FP_07_21_AIA'])
+  await editorFocused(page)
+  await page.keyboard.press(`${mod}+z`)
+  await expect.poll(() => numbered(frame)).toEqual(before)
+})
+
+test('the caret stays in front of the text pushed down: the next insert goes between, and typing goes there', async ({ page }) => {
+  const frame = await openApp(page)
+  await focusAt(page, frame, 0, 0)
+  await type(page, '1. ')
+  await insertFp(page, '7.21.aia', '07-21-aia')
+  await homeOf(page, frame, 'Claim [ 1 ]')
+  await insertFp(page, '7.23.aia', '07-23-aia')
+  await insertFp(page, '7.03.aia', '07-03-aia')
+  const starts = ['1 The factual', ' 1. Determini', ' 2. Ascertain', ' 3. Resolving', ' 4. Consideri', '2 The present']
+  expect((await numbered(frame)).map((l) => l.slice(0, 13))).toEqual([...starts, '3 Claim [ 1 ]', '4 '])
+  await editorFocused(page)
+  await type(page, 'Typed ')
+  expect((await numbered(frame))[6]).toMatch(/^3 Typed Claim \[ 1 \]/)
+})
+
+test('at the start of 7.21.aia, a form paragraph with fill-ins: its first is selected, no empty line below it', async ({ page }) => {
+  const frame = await openApp(page)
+  await focusAt(page, frame, 0, 0)
+  await type(page, '1. ')
+  await insertFp(page, '7.21.aia', '07-21-aia')
+  await homeOf(page, frame, 'Claim [ 1 ]')
+  await insertFp(page, '7.22.aia', '07-22-aia')
+  const shown = await numbered(frame)
+  expect(shown).toHaveLength(3)
+  expect(shown[0]).toMatch(/^1 Claim/)
+  expect(shown[1]).toMatch(/^2 Claim \[ 1 \] is\/are rejected/)
+  expect(shown[2]).toBe('3 ')
+  const starts = (await blocks(frame)).flatMap((b) => ((b as Block & { objects?: { type: string; name?: string }[] }).objects ?? []).filter((o) => o.type === 'bookmarkStart' && o.name?.startsWith('FP_')).map((o) => o.name))
+  expect(starts).toEqual(['FP_07_22_AIA', 'FP_07_21_AIA'])
+  await editorFocused(page)
+  await type(page, '5')
+  expect((await numbered(frame))[0]).toMatch(/^1 Claim(\(s\))? ?5/)
+})
+
+test('in the middle of a numbered line, an insert splits it; at its end, it goes below; one undo', async ({ page }) => {
+  const mod = process.platform === 'darwin' ? 'Meta' : 'Control'
+  const frame = await openApp(page)
+  await focusAt(page, frame, 0, 0)
+  await type(page, '1. One two')
+  await enter(page)
+  await type(page, 'Next')
+  const before = await numbered(frame)
+  await focusAt(page, frame, 0, 4)
+  await insertFp(page, '7.03.aia', '07-03-aia')
+  expect(await numbered(frame)).toEqual(['1 One ', expect.stringMatching(/^2 The present/), '3 two', '4 Next'])
+  await editorFocused(page)
+  await page.keyboard.press(`${mod}+z`)
+  await expect.poll(() => numbered(frame)).toEqual(before)
+
+  await focusAt(page, frame, 0, 7)
+  await insertFp(page, '7.03.aia', '07-03-aia')
+  expect(await numbered(frame)).toEqual(['1 One two', expect.stringMatching(/^2 The present/), '3 Next'])
+  // The caret is in front of the next line's text.
+  await editorFocused(page)
+  await type(page, 'Typed ')
+  expect((await numbered(frame)).at(-1)).toBe('3 Typed Next')
+})
+
+/** Select from one body position to another. */
+const select = (frame: Frame, from: [number, number], to: [number, number]) =>
+  wc(frame, 'select.range', { anchor: { story: 'body', path: [from[0]], off: from[1] }, focus: { story: 'body', path: [to[0]], off: to[1] } })
+
+test('selected text is overwritten by the insert, and what follows it is pushed down; one undo brings it back', async ({ page }) => {
+  const mod = process.platform === 'darwin' ? 'Meta' : 'Control'
+  const frame = await openApp(page)
+  await focusAt(page, frame, 0, 0)
+  await type(page, 'One two three')
+  await enter(page)
+  await type(page, 'Middle')
+  await enter(page)
+  await type(page, 'Next')
+  const texts = async () => (await blocks(frame)).map((b) => b.text)
+  const before = await texts()
+  const fp = expect.stringMatching(/^The present application/)
+  const cases: [[number, number], [number, number], unknown[]][] = [
+    [[0, 4], [0, 8], ['One ', fp, 'three', 'Middle', 'Next']], // part of a line
+    [[0, 8], [0, 4], ['One ', fp, 'three', 'Middle', 'Next']], // the same, selected backwards
+    [[1, 0], [1, 6], ['One two three', fp, 'Next']], // a whole line: no empty line left
+    [[0, 4], [1, 3], ['One ', fp, 'dle', 'Next']], // across lines
+    [[2, 0], [2, 4], ['One two three', 'Middle', fp, '']], // the last line: one empty line for the caret
+  ]
+  for (const [i, [from, to, after]] of cases.entries()) {
+    await focusAt(page, frame, 0, 0)
+    await select(frame, from, to)
+    await settled(page)
+    await insertFp(page, '7.03.aia', '07-03-aia')
+    expect(await texts(), `case ${i}`).toEqual(after)
+    // The caret is at the start of the line below the insert.
+    const { focus } = await wc<{ focus: { path: number[]; off: number } }>(frame, 'document.selection')
+    const line = (await texts()).findIndex((t) => t?.startsWith('The present')) + 1
+    expect(focus.path[0], `case ${i}`).toBe(line)
+    if (after[line] !== '') expect(focus.off, `case ${i}`).toBe(0) // an empty line has only hidden bookmark marks
+    await editorFocused(page)
+    await page.keyboard.press(`${mod}+z`)
+    await expect.poll(texts).toEqual(before)
+  }
+})
+
+test('with a fill-in selected, or in the selected text, the next insert goes right after its whole form paragraph', async ({ page }) => {
+  const frame = await openApp(page)
+  await focusAt(page, frame, 0, 0)
+  await type(page, '1. ')
+  await insertFp(page, '7.21.aia', '07-21-aia')
+  await homeOf(page, frame, 'Claim [ 1 ]')
+  // In front of 7.21.aia. Two paragraphs, its fill-ins in the first; leaves [ 1 ] selected.
+  await insertFp(page, '7.48.aia', '07-48-aia')
+  await insertFp(page, '7.03.aia', '07-03-aia')
+  const starts = async () => (await numbered(frame)).map((l) => l.slice(0, 20))
+  const [fp48, fp48b, fp03, fp21] = ['Claim [ 1 ] rejecte', 'Failure to present ', 'The present applica', 'Claim [ 1 ] is/are ']
+  const list = (...lines: string[]) => lines.map((l, i) => `${i + 1} ${l}`.slice(0, 20))
+  // One empty line in all: the one at the bottom.
+  expect(await starts()).toEqual(list(fp48, fp48b, fp03, fp21, ''))
+
+  // Text selected with a fill-in in it: kept.
+  await select(frame, [0, 3], [0, 20])
+  await settled(page)
+  await insertFp(page, '7.03.aia', '07-03-aia')
+  expect(await starts()).toEqual(list(fp48, fp48b, fp03, fp03, fp21, ''))
+
+  // Text selected right after a fill-in, with none in it, is overwritten.
+  const claim = (await blocks(frame))[4].text!
+  await select(frame, [4, 12], [4, 15])
+  await settled(page)
+  await insertFp(page, '7.03.aia', '07-03-aia')
+  const now = (await blocks(frame)).map((b) => b.text)
+  expect(now[4]).toBe('Claim [ 1 ]')
+  expect(now[5]).toMatch(/^The present/)
+  expect(now[6]).toBe(claim.slice('Claim [ 1 ]'.length + 3))
+})
+
+test('with a fill-in selected in the last form paragraph, the insert is at the bottom: an empty line below it', async ({ page }) => {
+  const frame = await openApp(page)
+  await focusAt(page, frame, 0, 0)
+  await insertFp(page, '7.21.aia', '07-21-aia')
+  // Take out the empty line below it, then select its first fill-in.
+  await wc(frame, 'caret.set', { pos: { story: 'body', path: [1], off: 0 } })
+  await page.keyboard.press('Backspace')
+  await expect.poll(async () => (await blocks(frame)).length).toBe(1)
+  await select(frame, [0, 9], [0, 12])
+  await settled(page)
+  await insertFp(page, '7.03.aia', '07-03-aia')
+  expect((await blocks(frame)).map((b) => (b.text ?? '').slice(0, 11))).toEqual(['Claim [ 1 ]', 'The present', ''])
+})
+
+test('at the end of a form paragraph’s first paragraph, the insert goes in between its paragraphs', async ({ page }) => {
+  const frame = await openApp(page)
+  await focusAt(page, frame, 0, 0)
+  await type(page, '1. ')
+  await insertFp(page, '7.48.aia', '07-48-aia')
+  await focusAt(page, frame, 0, (await blocks(frame))[0].len!)
+  await insertFp(page, '7.03.aia', '07-03-aia')
+  expect((await numbered(frame)).map((l) => l.slice(0, 9))).toEqual(['1 Claim [', '2 The pre', '3 Failure', '4 '])
+})
+
+test('below the last paragraph, a line is added for the caret, numbered next', async ({ page }) => {
+  const frame = await openApp(page)
+  await focusAt(page, frame, 0, 0)
+  await type(page, '1. One')
+  await insertFp(page, '7.03.aia', '07-03-aia')
+  expect(await numbered(frame)).toEqual(['1 One', expect.stringMatching(/^2 The present/), '3 '])
+  await editorFocused(page)
+  await type(page, 'Typed')
+  expect((await numbered(frame)).at(-1)).toBe('3 Typed')
+})
+
+test('at the start of the first numbered line, under plain text, the insert becomes 1 and the line 2', async ({ page }) => {
+  const frame = await openApp(page)
+  await focusAt(page, frame, 0, 0)
+  await type(page, 'Plain')
+  await enter(page)
+  await type(page, '1. One')
+  await homeOf(page, frame, 'One')
+  await insertFp(page, '7.03.aia', '07-03-aia')
+  expect(await numbered(frame)).toEqual([' Plain', expect.stringMatching(/^1 The present/), '2 One'])
 })
 
 test('a form paragraph inserted on a plain line is not numbered', async ({ page }) => {
@@ -473,3 +680,24 @@ test('with Patent examiner numbering off, a form paragraph inserted after a numb
   // 7.30.01's four paragraphs go below, unnumbered: no fix-up joined them to the list.
   expect(bs.slice(1, 5).map((b) => (b.list ? 'numbered' : '-'))).toEqual(['-', '-', '-', '-'])
 })
+
+for (const [where, command, params] of [
+  ['a table', 'insert.table', { rows: 1, cols: 2 }],
+  ['the header', 'insert.editHeader', {}],
+] as const) {
+  test(`with the caret in ${where}, an insert is refused with a message and changes nothing`, async ({ page }) => {
+    const frame = await openApp(page)
+    await focusAt(page, frame, 0, 0)
+    await type(page, 'Text')
+    await page.getByLabel('Search form paragraphs').fill('7.03.aia')
+    await page.getByText('(07-03-aia)', { exact: true }).click()
+    await wc(frame, command, params)
+    await settled(page)
+    const { focus } = await wc<{ focus: { story: unknown; path: number[] } }>(frame, 'document.selection')
+    expect(focus.story === 'body' && focus.path.length === 1).toBe(false)
+    const before = await blocks(frame)
+    await page.getByRole('button', { name: /^Insert (¶ )?\d/ }).click()
+    await expect(page.getByTestId('doc-status')).toContainText('not a header, footer or table')
+    expect(await blocks(frame)).toEqual(before)
+  })
+}

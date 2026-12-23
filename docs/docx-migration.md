@@ -232,10 +232,10 @@ Every difference from vanilla WordCraft, and why, is listed in [wordcraft-change
   - each bracket as a bold `FILLIN "<prompt>" \d "[ n ]"` field (straight quotes in a prompt become curly ones so they don't end the field code);
   - italic, underline and superscript runs kept.
 - **Headings** (the panel's Insert heading): centered, bold italic, double-spaced, kept with the next line, in a `HEADING_<WORDS>_` bookmark (40 characters at most, as Word allows).
-- **Where it goes:** on an empty line, there (you stay on the empty line for the next insert); in a line with text, after that paragraph.
+- **Where it goes** (2026-12-22): at the caret, splitting a line it's in the middle of and overwriting selected text; with a fill-in selected, after the whole form paragraph it's in. No empty line is added, except at the end of the document or in front of a table. See `docs/fp-insertion-flowchart.md`.
 - **Numbering:** on an empty numbered line, the form paragraph's first paragraph takes the number; its other paragraphs don't. On a plain line it's unnumbered. (Replaced in Phase D: inserted into a list, every body paragraph is numbered.)
 - **Requirements** (prerequisites, until 2026-12-19; built again 2026-12-19): a General Office Action form paragraph under a section heading, or with requirements, gets **Insert with required paragraphs** (or **Insert heading and ¶ …**) beside **Insert ¶ … only**. The first opens a card (`RequirementsCard.tsx`) planned by `requirementsPlan.ts`: the section heading when the caret isn't under it, the required paragraphs (and theirs), then the one clicked; a requirement is met by a form paragraph anywhere in the document (found by its `FP_` bookmark; a "Claim Interpretation" heading counts as 7.30.03.h). Paragraphs that go elsewhere (`requiredElsewhere.ts`: 7.03.aia, and 7.30.03.h–7.30.06 for 7.34.23) aren't inserted; the Outline flags them, and any required neighbour missing from the document (`missingRequired.ts`), in red. The whole card is one insert: one `oa.group`, one Undo. **Insert ¶ … only** puts in the clicked item alone, as Insert did from 2026-12-15. The old dialog is in `docs/parked/fp-requirements/`.
-- **Afterwards:** the first fill-in of what was inserted is selected, so you can type straight away. Typed text is plain, not bold like the `[ n ]` placeholder. With nothing to fill in, the caret goes to the end of the insert; Enter starts the next paragraph (numbered in a list). An insert on an empty line takes its place, so no empty (numbered) line is left behind (2026-12-15; before, the caret went to a new numbered line below, left hanging when nothing was typed there).
+- **Afterwards:** the first fill-in of what was inserted is selected, so you can type straight away. Typed text is plain, not bold like the `[ n ]` placeholder. With nothing to fill in, the caret goes to the start of the line below the insert, empty or not (2026-12-22).
 - **The line after the insert keeps its formatting.** WordCraft's paste gives it the formatting of the fragment's final empty paragraph (an empty numbered line lost its number; a following paragraph its spacing), so OAWriter notes it before the paste and puts it back.
 
 ### How it's wired
@@ -290,8 +290,8 @@ The e2e tests drive WordCraft through `window.wordcraft` in the iframe (`e2e/hel
 25. Cmd/Ctrl+Z on OAWriter's own buttons is cancelled; in a text field (the search box) the browser's own undo still works.
 26. 7.30.05 inserted into a list: its (A)–(C) paragraphs stay unnumbered and the count continues after them; one Cmd/Ctrl+Z removes the whole insert, and Shift+Cmd/Ctrl+Z puts it back; so do the ribbon's Undo and Redo.
 27. After typing in an inserted form paragraph, undo (key or ribbon) takes back the typing, then the whole insert at once.
-28. With nothing to fill in (7.30.05) on an empty numbered line, the insert goes in front of it and that line is left below, numbered next, with the caret on it. Every insert leaves one empty line below it.
-29. With nothing to fill in, inserted before a following paragraph: the caret goes to a new plain body line, and the following paragraph keeps its formatting.
+28. With nothing to fill in (7.30.05) on an empty numbered line, the insert goes in front of it and that line is left below, numbered next, with the caret on it. Only an insert on an empty line leaves one below it (2026-12-22).
+29. With nothing to fill in, inserted before a following paragraph: the caret goes to the start of that paragraph, which keeps its formatting; no line is added (2026-12-22).
 
 Tests use synthetic values only (`17/123,456`, art unit `1234`). Real office actions live in `reference-docs/`, which is gitignored.
 

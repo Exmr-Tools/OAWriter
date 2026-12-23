@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { DocEditor } from '@/editor/docEditor'
+import { END_OF_PARAGRAPH, type DocEditor } from '@/editor/docEditor'
 
 /** Reads wait this long after the last change, so typing doesn't read the document on every key. */
 const SETTLE_MS = 200
@@ -9,7 +9,8 @@ type OutlineInfo = Awaited<ReturnType<DocEditor['outlineInfo']>>
 /**
  * Reads the document (text, paragraphs, caret) whenever `version` goes up, once changes settle, and builds
  * a panel's view of it with `build`. One read at a time; a change during a read reads again after it.
- * `go(at)` puts the caret at the start of a block and gives the editor the keyboard.
+ * `go(at)` puts the caret at the end of a block and gives the editor the keyboard. The end, so that
+ * Insert goes below the heading or rejection clicked (at its start it would go above: planInsert).
  */
 export function useDocumentRead<T>(editor: DocEditor | null, version: number, build: (info: OutlineInfo) => T) {
   const [value, setValue] = useState<T | null>(null)
@@ -49,7 +50,10 @@ export function useDocumentRead<T>(editor: DocEditor | null, version: number, bu
     async (at: number) => {
       if (!editor) return
       try {
-        await editor.execute('caret.set', { pos: { story: 'body', path: [at], off: 0 } })
+        // First its start, so a long paragraph scrolls into view from its first line.
+        const pos = { story: 'body', path: [at], off: 0 }
+        await editor.execute('caret.set', { pos })
+        await editor.execute('caret.set', { pos: { ...pos, off: END_OF_PARAGRAPH } })
         editor.focus()
         void read()
       } catch (e) {

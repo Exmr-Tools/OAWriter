@@ -220,7 +220,12 @@ export function OAEditor() {
     return {
       async read() {
         index ??= loadFormParagraphs().then((i) => bookmarkIndex(i.byId.keys()))
-        return docStateOf(await editor.outlineInfo(), await index)
+        const info = await editor.outlineInfo()
+        // The section an insert now would land in: at the start of a line, the one of the line above;
+        // with a fill-in selected, its form paragraph's. Asked again only when this reading can't tell:
+        // the panel's buttons change once this is in, so it has to be quick.
+        const caret = info.under === 'ask' ? await editor.insertUnder() : (info.under ?? null)
+        return docStateOf({ ...info, caret }, await index)
       },
       async insert(items, focus = 0) {
         try {

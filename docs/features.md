@@ -60,8 +60,8 @@ history is. The details live in the linked docs; this page is the index.
 
 - **What:** Insert puts the paragraph in at the caret as Word content: an `FP_xx_yy` bookmark
   around it, double spacing with a 0.5″ first-line indent, statute quotes indented and
-  single-spaced, each bracket a bold `FILLIN` field. One Undo removes it. Each insert leaves one
-  empty line below it.
+  single-spaced, each bracket a bold `FILLIN` field. One Undo removes it. It adds no empty
+  line: the caret goes to the first fill-in, or to the start of the line below.
 - **Why:** office actions written in OAWriter should look like OACS ones to Word and to tools that
   read the `FP_` bookmarks.
 - **Where:** `src/editor/fpDocx.ts` (builds a small .docx), `insertDocx` in `src/editor/docEditor.ts`,
